@@ -33,6 +33,10 @@ export const PixelChevronDown = pixelIcon("PixelChevronDown", "0 0 7 4", 14, 8, 
 export const PixelArrow = pixelIcon("PixelArrow", "0 0 4 7", 6, 10, "M0 0h1v7h-1zM1 1h1v5h-1zM2 2h1v3h-1zM3 3h1v1h-1z")
 export const PixelHeart = pixelIcon("PixelHeart", "0 0 8 6", 16, 12, "M1 0h2v1h-2zM5 0h2v1h-2zM0 1h8v2h-8zM1 3h6v1h-6zM2 4h4v1h-4zM3 5h2v1h-2z")
 export const PixelPaw = pixelIcon("PixelPaw", "0 0 9 8", 14, 12, "M2 0h2v2h-2zM5 0h2v2h-2zM0 2h2v2h-2zM7 2h2v2h-2zM3 3h3v1h-3zM2 4h5v1h-5zM1 5h7v2h-7zM2 7h2v1h-2zM5 7h2v1h-2z")
+/** Relógio do cronômetro do Pix. */
+export const PixelTimer = pixelIcon("PixelTimer", "0 0 8 8", 16, 16, "M2 0h4v1h-4zM1 1h1v1h-1zM6 1h1v1h-1zM0 2h1v4h-1zM7 2h1v4h-1zM1 6h1v1h-1zM6 6h1v1h-1zM2 7h4v1h-4zM3 2h1v3h-1zM4 4h2v1h-2z")
+/** Copiar (duas folhas): botão de copiar código Pix. */
+export const PixelCopy = pixelIcon("PixelCopy", "0 0 8 8", 16, 16, "M2 0h6v1h-6zM7 1h1v5h-1zM2 1h1v1h-1zM6 5h1v1h-1zM0 2h6v1h-6zM0 3h1v4h-1zM5 3h1v4h-1zM0 7h6v1h-6z")
 export const PixelBuilding = pixelIcon(
   "PixelBuilding",
   "0 0 8 8",
@@ -47,6 +51,16 @@ export function PixelCoin({ className, ...props }: IconProps) {
     <svg viewBox="0 0 8 8" width={16} height={16} shapeRendering="crispEdges" aria-hidden="true" className={cn("shrink-0", className)} {...props}>
       <path fill="var(--color-ambar)" d="M2 0h4v1h-4zM1 1h6v1h-6zM0 2h8v4h-8zM1 6h6v1h-6zM2 7h4v1h-4z" />
       <path fill="var(--color-ambar-700)" d="M3 2h2v4h-2z" />
+    </svg>
+  )
+}
+
+/** Selo "ONG verificada": disco verde, check papel. Cor fixa. */
+export function PixelVerified({ className, ...props }: IconProps) {
+  return (
+    <svg viewBox="0 0 8 8" width={16} height={16} shapeRendering="crispEdges" aria-hidden="true" className={cn("shrink-0", className)} {...props}>
+      <path fill="var(--color-verde)" d="M2 0h4v1h-4zM1 1h6v1h-6zM0 2h8v4h-8zM1 6h6v1h-6zM2 7h4v1h-4z" />
+      <path fill="var(--color-papel)" d="M5 2h1v1h-1zM4 3h1v1h-1zM2 3h1v1h-1zM3 4h1v1h-1z" />
     </svg>
   )
 }

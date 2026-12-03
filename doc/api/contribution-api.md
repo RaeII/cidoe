@@ -12,6 +12,8 @@ aliases:
 
 API compartilhada: cobrança Pix em [[html-components#ContributeDialog.tsx|Contribuir]]; perfil em [[html-components#BuildingManageDialog.tsx|administração do edifício]] (imagem, nome, descrição). Fluxos de interface independentes.
 
+ONG no Contribuir: snapshot da cena + perfil público (`fetchOngs`, `src/api/ongApi.ts`, `GET /ong`; sem API, só nome e logo → [[html-components#Dados da ONG]]). Sem razão social/CNPJ na confirmação nem no comprovante. Perfil aberto pelo card do edifício (**Doar**) abre Contribuir já no Valor (`initialOngId`).
+
 > [!info] Gravado no banco
 > Cobrança, pagamento e perfil vivem no backend (`donation_charge`, `donation_profile`, migration `0019`). Pago = edifício gravado em `donation`; recarregar/relogar mantém. Sem PSP: back só gera Pix com `PIX_SIMULATED=1` (dev, nunca produção); desligado → `503` com mensagem na tela.
 
@@ -27,13 +29,13 @@ type PixCharge = {
   contribution: Contribution; // eco do pedido: resumo + retomada
   copyPaste: string;          // Pix Copia e Cola
   qrCodeImage: string;        // data URL, nunca URL externa
-  expiresAt: string;          // ISO 8601; tela mostra "Válido até HH:MM"
-  receiverName: string;       // nome que o app do banco mostra
+  expiresAt: string;          // ISO 8601; tela mostra cronômetro "Expira em m:ss" (expirado só quando o status diz)
+  receiverName: string;       // nome que o app do banco mostra ("Cidoe"); só existe após criar → confirmação não mostra recebedor
 };
 
 type ChargeStatus =
   | { status: "pending" }
-  | { status: "paid"; donationId: number } // edifício novo ou o aumentado
+  | { status: "paid"; donationId: number } // edifício novo ou o aumentado; sem data → comprovante usa a hora em que a tela soube
   | { status: "expired" };                 // vencida ou cancelada
 
 type BuildingProfile = {
@@ -45,7 +47,7 @@ type BuildingProfile = {
 
 | Função | Rota | Quem chama | Regra no back |
 |---|---|---|---|
-| `createPixCharge(c)` | `POST /donation/charges` → `201 PixCharge` | etapa 1 / "Gerar novo código" | Sessão, máximo 3 edifícios, destino próprio, ONG ativa/cidade existente. Cancela pendente anterior. `400`/`503` com `message` na tela; `401` abre login |
+| `createPixCharge(c)` | `POST /donation/charges` → `201 PixCharge` | confirmação ("Gerar Pix de R$ N") / "Gerar novo código" | Sessão, máximo 3 edifícios, destino próprio, ONG ativa/cidade existente. Cancela pendente anterior. `400`/`503` com `message` na tela; `401` abre login |
 | `getChargeStatus(id, signal)` | `GET /donation/charges/:id` | poll 3 s + `visibilitychange` | Só dono (`404` resto). Lê **nosso** banco, nunca o PSP. Simulado: aqui vira `paid` e grava edifício |
 | `getPendingCharge(signal)` | `GET /donation/charges/pending` → `{ data }` | ao logar / remontar | 1 pendente no prazo por usuário; `null` = nenhuma |
 | `fetchBuildingProfile(id, signal)` | `GET /donation/:id/profile` → `{ data }` | administração, card do edifício | Público, `no-store`. Fora do snapshot (imagem incharia toda carga) |
@@ -66,6 +68,7 @@ Pago → `onPaid` → editor relê `/donation/me` e mescla na cidade — ver [[d
 - **PSP real**: webhook com assinatura verificada trava cobrança, chama `recordPaidContribution` + `markChargePaid` na mesma transação. Nunca descartar pagamento recebido (simulado expira; real precisa estorno/destino).
 - **PSP sem CPF obrigatório** de preferência (Asaas exige `cpfCnpj`; Efí, devedor opcional). Campo a mais = abandono.
 - **Moderação** de imagem/texto públicos bloqueia produção.
+- **Comprovante**: back não emite (sem e-mail, sem endpoint, `paid` sem data). Front gera `.txt` local no Concluído; PDF/e-mail pedem endpoint.
 
 ## Pix simulado (testar à mão)
 
@@ -73,4 +76,4 @@ Pago → `onPaid` → editor relê `/donation/me` e mescla na cidade — ver [[d
 
 - QR = SVG "TESTE"; recebedor "Cidoe"; validade 60 min.
 - `getChargeStatus` → `paid` 6 s depois de criar; edifício gravado no banco.
-- **Valor R$ 13** nunca paga e expira em 15 s → testa tela "Este código expirou.".
+- **Valor R$ 13** nunca paga e expira em 15 s → testa "O código expirou." + "Gerar novo código".

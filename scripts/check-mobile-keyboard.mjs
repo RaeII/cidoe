@@ -127,80 +127,35 @@ window.visualViewport = null;
 context.exports.useVisualViewport();
 assert.equal(cleanup, undefined, "Sem VisualViewport preserva fallback CSS");
 
-// Executa o efeito real: sugestões não podem rolar o modal e esconder o campo focado.
-const contributionSource = await readFile(new URL("../src/components/html/donate/ContributeDialog.tsx", import.meta.url), "utf8");
-const ast = ts.createSourceFile("ContributeDialog.tsx", contributionSource, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
-const combobox = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "OngCombobox");
-const effect = combobox.body.statements.find((node) => ts.isExpressionStatement(node)
-  && node.getText(ast).includes("listRef.current"));
-const option = { offsetTop: 0, offsetHeight: 44 };
-const list = { children: [option], scrollTop: 0, clientHeight: 140 };
-const scope = {
-  listRef: { current: list }, activeIndex: 0, expanded: true, normalizedQuery: "",
-  useEffect: (callback) => callback(),
-};
-const effectCode = ts.transpileModule(effect.getText(ast), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022 },
-}).outputText;
-const revealOption = () => vm.runInNewContext(effectCode, scope);
-revealOption();
-assert.equal(list.scrollTop, 0, "Abrir lista mantém campo e modal na posição atual");
-option.offsetTop = 176;
-revealOption();
-assert.equal(list.scrollTop, 80, "Seta para baixo revela opção rolando apenas a lista");
-option.offsetTop = 44;
-revealOption();
-assert.equal(list.scrollTop, 44, "Seta para cima mantém opção visível");
-scope.expanded = false;
-option.offsetTop = 0;
-revealOption();
-assert.equal(list.scrollTop, 44, "Lista fechada não provoca rolagem");
-scope.expanded = true;
-scope.listRef.current = null;
-revealOption();
-scope.listRef.current = list;
-let previousDependencies;
-scope.useEffect = (callback, dependencies) => {
-  if (!previousDependencies || dependencies.some((value, index) => value !== previousDependencies[index])) callback();
-  previousDependencies = [...dependencies];
-};
-revealOption();
-list.scrollTop = 100;
-revealOption();
-assert.equal(list.scrollTop, 100, "Rolagem manual da lista não deve ser desfeita sem mudança de estado");
-scope.normalizedQuery = "alianca";
-revealOption();
-assert.equal(list.scrollTop, 0, "Filtrar após rolar revela o primeiro resultado, mesmo com índice ativo igual");
-
 // Cidade também mantém navegação por setas quando sugestões precisam de rolagem.
 const citySource = await readFile(new URL("../src/components/ProfileDetailsFields.tsx", import.meta.url), "utf8");
 const cityAst = ts.createSourceFile("ProfileDetailsFields.tsx", citySource, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
 const cityCombobox = cityAst.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "CityCombobox");
 const cityEffect = cityCombobox.body.statements.find((node) => ts.isExpressionStatement(node)
   && node.getText(cityAst).includes("listRef.current"));
-list.scrollIntoView = () => {};
-list.scrollTop = 0;
-option.offsetTop = 176;
+const option = { offsetTop: 176, offsetHeight: 44 };
+const list = { children: [option], scrollTop: 0, clientHeight: 140, scrollIntoView() {} };
 vm.runInNewContext(ts.transpileModule(cityEffect.getText(cityAst), {
   compilerOptions: { target: ts.ScriptTarget.ES2022 },
 }).outputText, { listRef: { current: list }, active: 0, expanded: true, results: ["Cidade"], useEffect: (callback) => callback() });
 assert.equal(list.scrollTop, 80, "Opção de cidade ativa continua acessível com lista limitada");
 
-// Regressão da imagem: cabeçalho/rodapé não podem comprimir uma área interna de campos.
-const dialog = ast.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "ContributeDialog");
+// Teclado aberto encolhe o modal junto com a viewport; barra e rodapé fixos, só o palco rola.
+const contributionSource = await readFile(new URL("../src/components/html/donate/ContributeDialog.tsx", import.meta.url), "utf8");
+const ast = ts.createSourceFile("ContributeDialog.tsx", contributionSource, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
 let dialogClasses;
-function findDialog(node) {
+(function findDialog(node) {
   if (ts.isJsxOpeningElement(node) && node.tagName.getText(ast) === "DialogContent") {
     dialogClasses = node.attributes.properties.find((attribute) => attribute.name?.getText(ast) === "className").initializer.text;
   }
   ts.forEachChild(node, findDialog);
-}
-findDialog(dialog);
-assert.match(dialogClasses, /\bblock\b/);
-assert.match(dialogClasses, /\boverflow-y-auto\b/);
-assert.doesNotMatch(dialogClasses, /\bflex\b|\bgrid\b|\boverflow-hidden\b/, "Modal inteiro deve rolar em vez de comprimir o formulário");
-const bodyClasses = ast.statements.filter(ts.isVariableStatement)
+})(ast);
+assert.match(dialogClasses, /\bh-\[min\([^\]]*var\(--viewport-height/, "Altura do modal acompanha a viewport visível (teclado)");
+assert.match(dialogClasses, /\bflex-col\b/);
+const scrollClass = ast.statements.filter(ts.isVariableStatement)
   .flatMap((node) => [...node.declarationList.declarations])
   .find((node) => node.name.getText(ast) === "scrollClass").initializer.text;
-assert.doesNotMatch(bodyClasses, /overflow-|overscroll-/, "Corpo sem rolagem própria não pode bloquear gestos antes do modal");
-console.log("Teclado mobile: viewport/foco, modal com rolagem integral, sugestões sem mover ancestrais, zoom e limpeza OK.");
+for (const token of ["min-h-0", "flex-1", "overflow-y-auto"]) {
+  assert.match(scrollClass, new RegExp(`(^|\\s)${token}(\\s|$)`), `Palco precisa de ${token}: rodapé fica alcançável com teclado aberto`);
+}
+console.log("Teclado mobile: viewport/foco, modal na altura visível com palco rolável, sugestões de cidade sem mover ancestrais, zoom e limpeza OK.");

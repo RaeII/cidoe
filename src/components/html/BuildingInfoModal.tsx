@@ -1,12 +1,14 @@
 import type { BuildingProfile } from "@/api/contributionApi";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { PixelClose, PixelDog } from "@/components/ui/pixel-icon";
+import { PixelArrow, PixelClose, PixelDog } from "@/components/ui/pixel-icon";
 import { Photo } from "@/components/ui/photo";
+import { initials } from "@/lib/utils";
 
 export type BuildingInfoModalProps = {
   value: number;
-  ongName?: string;
+  /** ONGs do edifício (snapshot); cada linha abre o perfil público. */
+  ongs: { id: number; name: string }[];
+  onViewOng: (ongId: number) => void;
   /** "Cidade · UF". */
   place?: string;
   isOwn: boolean;
@@ -24,7 +26,8 @@ const formatCurrency = (value: number) =>
 
 export function BuildingInfoModal({
   value,
-  ongName,
+  ongs,
+  onViewOng,
   place,
   isOwn,
   onManage,
@@ -76,10 +79,28 @@ export function BuildingInfoModal({
           <p className="mt-2 text-sm leading-relaxed whitespace-pre-line break-words">{profile.description}</p>
         )}
 
-        {ongName && (
-          <Badge variant="muted" className="mt-3 max-w-full">
-            <span className="truncate">{ongName}</span>
-          </Badge>
+        {ongs.length > 0 && (
+          <ul aria-label="ONGs do edifício" className="-mx-2 mt-3 flex flex-col">
+            {ongs.map((ong) => (
+              <li key={ong.id}>
+                <button
+                  type="button"
+                  onClick={() => onViewOng(ong.id)}
+                  aria-label={`Ver perfil de ${ong.name}`}
+                  className="flex min-h-[50px] w-full items-center gap-2.5 px-2 py-1.5 text-left transition-colors hover:bg-accent focus-inset motion-reduce:transition-none"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pixel pixel-thin bevel-w-5 bevel-verde-700 m-0.5 inline-flex size-8 shrink-0 items-center justify-center bg-card pb-1 font-mono text-[10px] font-semibold text-verde-700"
+                  >
+                    {initials(ong.name)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm leading-[1.25] font-bold">{ong.name}</span>
+                  <PixelArrow className="h-[9px] w-[5px] text-primary" />
+                </button>
+              </li>
+            ))}
+          </ul>
         )}
 
         <div className="mt-4 flex flex-wrap items-end justify-between gap-3">

@@ -109,8 +109,8 @@ scripts/
   prerender.mjs                ← gera HTML estático dos componentes públicos depois do Vite
   submit-indexnow.mjs          ← notifica buscadores após publicar; --dry-run sem rede
   check-city-search.mjs        ← busca de cidade (acento, prefixo antes de substring, UF, limite) sem navegador
-  check-mobile-keyboard.mjs    ← viewport, teclado, foco, rolagem integral do modal/sugestões, zoom e cleanup sem servidor/navegador
-  check-contribution.mjs       ← máscara monetária + confirmação libera novo pagamento; sem servidor/navegador
+  check-mobile-keyboard.mjs    ← viewport, teclado, foco, modal da contribuição na altura visível com palco rolável, sugestões de cidade, zoom e cleanup sem servidor/navegador
+  check-contribution.mjs       ← máscara monetária + Pix do modal: `onPaid` uma vez, troca de conta antes do Pix, polling/retomada fora do modal, formatos `Draft`/`Done`, `initialOngId`, `ongProfile` (snapshot + perfil público, sem razão social/CNPJ/selo), copy; sem servidor/navegador
   check-building-management.mjs ← administração, posse, descarte e foco após filtro/pagamento; sem servidor/navegador
   check-donation-info.mjs      ← foto, totais, 5 ONGs em linhas, filtros e transição cena/seção; sem servidor/navegador
   check-scene-stats.mjs        ← feedback público, loading síncrono, diagnóstico admin e controles de distância frente/trás; sem navegador
@@ -172,6 +172,7 @@ src/
     customizationApi.ts             ← catálogo de personalizações + conquistas do usuário
     donationApi.ts                  ← snapshot + personalizações atuais + edifícios próprios completos + PUT da personalização
     contributionApi.ts              ← Pix (cobrança/status/pendente) + perfil do edifício, gravados no back
+    ongApi.ts                       ← perfil público da ONG: `fetchOng(id)` (`GET /ong/:id`) e `fetchOngs()` (`GET /ong`), tipo `PublicOng` → [[html-components#OngProfileDialog.tsx]]
     regions.ts
   lib/seo.ts                    ← metadados, schema e perfis sociais do criador → [[seo]]
   lib/analytics.ts              ← tag Google Analytics; coleta só após aceite explícito → [[seo]]
@@ -241,10 +242,12 @@ src/
       DonationLoadOverlay.tsx      ← card de carregamento dos rebuilds por filtro → [[html-components#DonationLoadOverlay.tsx]]
       DonationFilterBar.tsx
       DonationInfoSection.tsx     ← home: hero, 01 Doações na cidade, 02 até 6 cartões de ONG, rodapé; fundo `pattern-paws` (DS)
-      BuildingInfoModal.tsx          ← card só-leitura do prédio clicado; lápis só p/ dono/admin
+      BuildingInfoModal.tsx          ← card só-leitura do prédio clicado; linha da ONG abre o perfil; lápis só p/ dono/admin
+      OngProfileDialog.tsx           ← perfil público da ONG (design PerfilONG): capa, logo, bio, números, fotos, redes; **Doar** → Contribuir com a ONG → [[html-components#OngProfileDialog.tsx]]
       MyBuildingsNavigation.tsx     ← modo dedicado: dados no topo, setas laterais, personalizar/detalhes no rodapé e X
       donate/
-        ContributeDialog.tsx         ← contribuição → Pix → confirmação; sem edição
+        ContributeDialog.tsx         ← design DoacaoReal: ONG → valor → confirmação → Pix → concluído (comprovante); sem edição → [[html-components#ContributeDialog.tsx]]
+        DonationArt.tsx              ← arte do modal: `QrReveal` (QR revela em blocos), `BuildingRise` (edifício sobe no concluído) → [[desingn-system-index#5 · Ícones em pixel]]
         BuildingProfileForm.tsx      ← imagem/nome/descrição do edifício + dialog de edição
       BuildingManageDialog.tsx   ← administração independente: informações + aparência/prévia 3D
       BuildingControls.tsx
@@ -265,6 +268,7 @@ src/
     citySearch.ts                  ← busca de cidade pura: sem acento, prefixo antes de substring
     clubs.ts                       ← helpers do catálogo do evento (time do link, imagens, busca só ativos, troca por posição); só nos chunks lazy → [[evento-times]]
     moneyInput.ts                  ← máscara monetária da contribuição: vírgula/2 casas sempre, milhar e colagem em reais
+    ongProfile.ts                  ← perfil da ONG no modal de contribuição: snapshot `Ong` + `PublicOng` da API (cidade, bio, miniatura, até 3 fotos, números); sem API → só nome e logo; idêntico à beta → [[html-components#Dados da ONG]]
     pass.ts                        ← contrato visual e ordenação por esforço estimado
     adminUnlock.ts                 ← alvos de edição por opção/feature
     unlock.ts                      ← fonte única: requisito do passe → texto (badge, frase, o que falta)
@@ -417,6 +421,7 @@ Ele guarda todos os estados:
 - `sceneStats`, `hoverInfo`
 - `showControlPanel` — toggle do painel de configuração (escondido por padrão)
 - `infoBuildingId` — edifício clicado; abre [[html-components#BuildingInfoModal.tsx|BuildingInfoModal]]
+- `profileOngId` / `contributeOngId` — linha da ONG no card abre [[html-components#OngProfileDialog.tsx|OngProfileDialog]] (card fica por baixo); **Doar** fecha perfil e abre Contribuir com `initialOngId`
 - `clubEvent` — modal do [[evento-times|evento dos times]] aberto (`?time=` do link ou **Trocar time**); `closeClubEvent` tira `?time` da URL; `handleClubChosen` acompanha a migração dos telões dos edifícios da conta
 - `selectedBuildingId` — edifício em administração; diálogo só renderiza se `canEdit` (dono ou admin, ver [[donation-api#Quem pode editar]])
 - `buildingCustomizations` — `Map<donationId, BuildingCustomization>` com cor, formato (default/twisted/octagonal/setback/tapered/chrysler/hearst/empire/taipei/one-trade/yachthouse/residential/apartment/gourmet/loft), acessório de topo (holofotes, heliponto, jardim suspenso ou helicóptero com casco único, vidros integrados e rotores proporcionais), letreiro, LED de arestas e holograma cyberpunk. **Persistido**: nasce do snapshot, cada mudança grava em `donation.customization` no banco — ver [[donation-api#Personalização persistida]]
@@ -560,6 +565,8 @@ flowchart LR
 | Visualizar/administrar edifícios próprios       | [[html-components#BuildingManageDialog.tsx]]    |
 | Botão Contribuir / fluxo de contribuição         | [[html-components#ContributeDialog.tsx]]          |
 | Busca de ONG / campo de valor / resumo do Pix     | [[html-components#ContributeDialog.tsx]] · `src/lib/moneyInput.ts` · `scripts/check-contribution.mjs` |
+| Dados da ONG no modal (cidade, bio, fotos, números) / Ver perfil / `initialOngId` | [[html-components#Dados da ONG]] · `src/lib/ongProfile.ts` · `src/api/ongApi.ts` |
+| Perfil público da ONG (modal, estados, Doar)     | [[html-components#OngProfileDialog.tsx]] · `src/components/html/OngProfileDialog.tsx` · `src/api/ongApi.ts` |
 | Pagamento Pix / contrato pro backend / Pix simulado | [[contribution-api]]                            |
 | Edifício do usuário aparecer no login            | [[donation-api#Edifícios do usuário no login]]    |
 | Imagem, nome e descrição do edifício             | [[html-components#BuildingProfileForm.tsx]]       |

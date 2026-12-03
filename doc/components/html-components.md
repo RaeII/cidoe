@@ -85,7 +85,7 @@ Mesmo componente no HTML pré-renderizado e no cliente. `npm run check:seo` vali
 
 Contribuição: modal inteiro rola, incluindo cabeçalho, etapas e rodapé. Corpo sem `overflow-y-auto`/`overscroll-contain`: contêiner interno sem espaço de rolagem bloquearia gestos antes do modal. Sem corpo comprimido entre áreas fixas quando teclado abre. Sugestões de ONG/cidade limitadas à altura visível menos `6rem`, reservando espaço para input e margens. Navegação automática da ONG altera apenas `scrollTop` da lista, nunca dos ancestrais; filtro novo revela opção ativa mesmo quando índice continua em zero.
 
-Só em toque (`pointer: coarse`) e só campo de digitação (`TEXT_ENTRY`: input de texto/número, `textarea`, `contenteditable`). Mouse, checkbox, radio, range, cor, file e botões nunca rolam — senão clique no painel da cena puxava `scrollRef` e painel até o campo. Foco ou clique no campo agenda `scrollIntoView` suave nativo (`behavior: smooth`) com alinhamento vertical `start`; preferência por movimento reduzido usa `instant`, sem animação. Alinhamento aplicado, mesmo quando campo já está visível ou focado. `scroll-margin-block: 12px` deixa pequena margem no topo do contêiner e espaço para sugestões abaixo. Resize reaplica alinhamento após abertura/fechamento do teclado, inclusive quando rolagem anterior ficou limitada pela altura do contêiner; rolagem manual e clique fora do campo não reposicionam o input. Check: `node scripts/check-mobile-keyboard.mjs`, sem servidor/navegador. Layout validado anteriormente via depuração USB no Android M2101K6G/Chrome 156: gestos nos dois sentidos com teclado aberto, rolagem independente da lista, digitação em ONG/cidade, teclado numérico do valor, acesso ao rodapé e restauração da altura ao fechar teclado. Suavização coberta pelo check automatizado, sem nova depuração. iOS não validado.
+Só em toque (`pointer: coarse`) e só campo de digitação (`TEXT_ENTRY`: input de texto/número, `textarea`, `contenteditable`). Mouse, checkbox, radio, range, cor, file e botões nunca rolam — senão clique no painel da cena puxava `scrollRef` e painel até o campo. Foco ou clique no campo agenda `scrollIntoView` suave nativo (`behavior: smooth`) com alinhamento vertical `start`; preferência por movimento reduzido usa `instant`, sem animação. Alinhamento aplicado, mesmo quando campo já está visível ou focado. `scroll-margin-block: 12px` deixa pequena margem no topo do contêiner e espaço para sugestões abaixo. Resize reaplica alinhamento após abertura/fechamento do teclado, inclusive quando rolagem anterior ficou limitada pela altura do contêiner; rolagem manual e clique fora do campo não reposicionam o input. Check: `node scripts/check-mobile-keyboard.mjs`, sem servidor/navegador. Modal antigo validado via depuração USB no Android M2101K6G/Chrome 156. Modal novo (altura fixa, só palco rola) ainda sem validação em aparelho: check cobre altura presa a `--viewport-height` e palco `min-h-0 flex-1 overflow-y-auto`. Suavização coberta pelo check automatizado, sem nova depuração. iOS não validado.
 
 ### Placa da marca (`CitySceneEditor.tsx`)
 
@@ -243,59 +243,82 @@ Barra temporariamente oculta na tela principal: `SHOW_DONATION_FILTERS = false` 
 
 ### `ContributeDialog.tsx`
 
-`html/donate/`. Botão **Contribuir** (`Button size="lg"` verde, ícone `PixelBuilding`, rodapé central a 24px; mobile `left-4 right-20 bottom-4`, texto 14px — livra seta/engrenagem à direita) + contribuição → Pix → confirmação. Administração independente em [[#BuildingManageDialog.tsx]]; botão nunca vira retorno à edição.
+`html/donate/`. Design **DoacaoReal**: ONG → Valor → Confirmação → Pix → Concluído. Mesma estrutura da beta (DoacaoSimulacao), para comparar arquivos: hook `useContribution` (estado, validação, navegação, cobrança, polling, retomada) + `OngStep`, `ValueStep`, `ConfirmStep`, `PayStep`, `DoneStep`. Main difere em `PayStep` (Pix real), CTA da confirmação, `DoneStep` (comprovante) e nota do recebedor. Arte em `DonationArt.tsx` (`QrReveal`, `BuildingRise` — [[desingn-system-index#5 · Ícones em pixel]]); dados da ONG: snapshot `ongs` + `fetchOngs()` via `ongProfile` ([[#Dados da ONG]]). Administração do edifício independente: [[#BuildingManageDialog.tsx]].
 
-`showTrigger` (opcional, padrão `true`) recebe `uiVisibility.contributeButton`. Aba **Tela → Botão Contribuir** oculta só botão; diálogo e acompanhamento de Pix continuam montados.
+Gatilho **Contribuir** (`Button size="lg"`, `PixelBuilding`; `PixelTimer` com Pix pendente), centro do rodapé a 24px; mobile `left-4 right-20 bottom-4`, texto 14px — livra seta/engrenagem. `showTrigger` (padrão `true`) recebe `uiVisibility.contributeButton`: some só botão; modal e Pix seguem montados.
 
-**Layout** — largura até **896 px**; rolagem única do modal inteiro (cabeçalho, etapas, campos e rodapé), altura limitada à área acima do teclado, margens responsivas e tokens claro/escuro.
+**Shell** — tamanho fixo (mobile até 420×760, desktop 920×640, limitado à tela); barra verde **Fazer uma contribuição** / **Contribuição concluída** + X, sem tag de teste; progresso de 4 etapas (desktop: nomes, concluídas clicáveis; mobile: blocos + "Etapa N de 4"); rodapé **Voltar** · erro · CTA. Troca de etapa com `motion` (sai ±16px, entra em cascata), foco no título; movimento reduzido = sem animação. X/Esc/clique fora no meio do fluxo → **Sair da contribuição?** (**Continuar contribuindo** / **Sair mesmo assim**); escolhas ficam guardadas.
 
 ```mermaid
 flowchart LR
-  P[Contribuir] --> F[1 Contribuição]
-  F -- deslogado --> L[AuthDialog] --> F
-  F -- createPixCharge --> Pay[2 Pagamento Pix]
+  P[Contribuir] --> O[1 ONG] --> V[2 Valor] --> C[3 Confirmação]
+  C -- deslogado --> L[AuthDialog] --> C
+  C -- createPixCharge --> Pay[4 Pix]
   Pay -- poll 3 s + visibilitychange --> S{status}
-  S -- expired --> X[Gerar novo código]
-  S -- paid --> D[3 Confirmação]
-  D -- Nova contribuição --> F
+  S -- expired --> X[Gerar novo código] --> Pay
+  S -- paid, aberto --> R[Pagamento recebido] --> D[5 Concluído]
+  S -- paid, fechado --> T[toast Ver edifício]
   D -- Ver meu edifício --> Nav[Navegação na cidade]
-  M[Meus edifícios] --> Nav
-  Nav -- Ver como visitante --> Card[Informações na cidade]
-  Card -- Administrar, dono/admin --> Editor[BuildingManageDialog]
+  T --> Nav
 ```
 
-**Etapa 1 — Contribuição**
-- **Novo edifício · Aumentar edifício** — chips; só com edifício próprio. Máximo **3 por conta**: ao atingir limite, Novo desabilita e Aumentar fica ativo; backend valida e banco impede quarto edifício. Aumentar = select do edifício (pré-selecionado se só 1); com 2 ou 3, seleção explícita obrigatória. Rótulos numerados distinguem edifícios com mesmo valor/cidade.
-- **ONG** — sempre visível e obrigatória, inclusive ao aumentar. Escolha independente das ONGs já apoiadas pelo edifício. `OngCombobox` local: digitar/buscar por nome, ignora acentos/caixa (`normalizeSearch` existente). Lista abre no foco; setas/Enter selecionam, Esc fecha só lista. Blur aceita resultado único/nome exato único; restante restaura seleção anterior. Pré-seleciona se só 1; catálogo vazio desabilita; busca vazia = todas, sem resultado = `Nenhuma ONG encontrada`
-- **Cidade do edifício** — aparece só ao erguer; aumentar mantém cidade existente. `CityCombobox` de [[#ProfileDetailsFields.tsx]]. `city === undefined` = não tocado → mostra `user.city` (login no meio do fluxo já preenche)
-- **Valor da contribuição** — input 96 px, prefixo R$, teclado numérico, **25,00 inicial**. `formatMoneyInput` em `src/lib/moneyInput.ts`: máscara a cada tecla, sempre vírgula + **2 casas**, milhar com ponto; dígitos entram como centavos (`1234` → `12,34`). Apagar tudo mantém `0,00`. Colagem passa por `normalizeMoneyInput`: `25` → `25,00`, `25.90` → `25,90`, `R$ 1.234,56` → `1.234,56`. Rejeita letras, sinal, expoente e valores fora da precisão segura; `parseMoney` converte para reais. Mínimo R$ 5 visível; blur só valida mínimo. Chips R$ 10/25/50/100; 2 colunas em telas menores que 380 px
-- **Resumo** — ONG, cidade, Pix; aumentar também mostra valor acumulado após contribuição. IDs de ONG/edifício precisam existir no catálogo atual
-- Pago: `CitySceneEditor` acrescenta `ongId` a `DonationRecord.ongIds` sem duplicar; filtro/card/menu reconhecem todas as ONGs apoiadas pelo edifício.
-- Botão: **Ir para pagamento**. Deslogado: `Entrar para continuar` → `onRequestLogin` (form fica preenchido). Rodapé explica campo pendente ou próxima etapa; carregamento bloqueia envios repetidos
+**1 · ONG** — busca nome/cidade (`normalizeSearch`), cartões rádio (setas ↑↓). Cartão: logo (ou 1ª foto; sem imagem, iniciais), nome, cidade, bio em 2 linhas. Celular: cartão escolhido cresce (bio inteira, até 3 fotos, números, **Ver perfil**). Desktop: painel lateral (mosaico de 1–3 fotos, nome, bio, números) + **Ver perfil** + **Escolher esta ONG**. **Ver perfil** abre [[#OngProfileDialog.tsx]] ([[#Dados da ONG]]). Campo vazio some; sem selo.
 
-**Etapa 2 — Pague com Pix** (`PixPayment`, mesmo arquivo)
-- Resumo valor/ONG/cidade separado das instruções; QR 224 px no desktop. Celular (`useIsMobile`) esconde atrás de `Mostrar QR code`; **Copiar código Pix** = ação primária em ambos
-- `Pix Copia e Cola` (input só leitura) + 3 passos numerados + cartão **Recebedor no app do banco** (`receiverName`). Clipboard indisponível → seleciona código e orienta copiar manualmente
-- Status `role="status"` **Aguardando confirmação do pagamento** + **`Válido até HH:MM`** (sem cronômetro). 3 falhas seguidas → **Sem conexão. Tentando novamente…**
-- Grafia **Pix**, nunca "PIX" (manual da marca BCB)
-- Expirado: cartão próprio, **Gerar novo código** mantém contribuição. **Alterar contribuição** retorna ao formulário sem descartar cobrança nem parar poll (`editingCharge`); banner **Voltar ao Pix**, novo código substitui anterior conforme contrato. **Continuar depois** fecha modal e mantém acompanhamento
+**2 · Valor** — campo R$ com máscara de centavos (`formatMoneyInput`/`normalizeMoneyInput`, teto 99.999,99); sugestões R$ 10/25/50/100 só preenchem. Mínimo R$ 5. Com edifício próprio: **Novo edifício · Aumentar o meu**; **3 por conta** desabilita Novo (back valida, banco impede quarto). Novo → `CityCombobox` (não tocado = `user.city`); aumentar com 2+ → select. Erros juntos, foco + tremida no primeiro.
 
-**Etapa 3 — Confirmação** — título **Pagamento confirmado**; edifício já está na cidade ou cresceu. **Nova contribuição** retorna ao formulário; **Ver meu edifício** fecha confirmação e foca o prédio com a barra de navegação, sem abrir o card de informações. O toast de pagamento confirmado usa o mesmo acesso direto. Enquanto contribuição/confirmação está aberta, card e barra da seleção anterior ficam ocultos; **Detalhes** abre o card na cidade.
+**3 · Confirmação** — ONG (logo ou iniciais, cidade), valor, edifício, Pix, links Termos/Privacidade. **Sem nota do recebedor**: `receiverName` só existe depois da cobrança, e recebedor real = "Cidoe", não a ONG. CTA **Gerar Pix de R$ N** → `createPixCharge`; deslogado **Entrar para continuar** → `onRequestLogin`. Erro no rodapé: 401 → "Sua sessão expirou. Entre de novo." + login; 400/503 → `message` do back (produção sem PSP: "Pagamento por Pix indisponível no momento."); resto → "Não foi possível gerar o Pix. Tente de novo.". Navegar limpa erro.
 
-**Estado** — `Flow` (`form` | `pay` | `done`) fora do `DialogContent`. Fechar Pix mantém poll/retomada. Fechar confirmação reseta para `form`; próximo clique em **Contribuir** inicia pagamento novo. Pago com modal fechado → `form` + toast com **Ver edifício**; não abre editor dentro do pagamento. Ícone relógio indica Pix pendente, rótulo permanece **Contribuir**. `userId` impede reaproveitar cobrança de outra conta; `getPendingCharge` retoma pendente no login/remount. Troca de etapa foca título.
+**4 · Pague com Pix** (`PayStep`)
+- Título + cronômetro **Expira em m:ss** de `expiresAt`, a cada 1 s; `ambar-100` abaixo de 5 min. Em 0:00 espera servidor — relógio do cliente nunca marca expirado.
+- Desktop: QR real (`<img>` data URL em `QrReveal`, `mix-blend-multiply`) + 3 passos (app → **Ler QR code** → confere recebedor `receiverName` e valor). Celular: passos de copia e cola; QR atrás de **Mostrar o QR code** / **Esconder o QR code** (remonta, revela de novo).
+- **Pix Copia e Cola** só leitura (foco seleciona tudo) + **Copiar código** (`PixelCopy`) → **Copiado** (`PixelCheck`) por 2,6 s. Clipboard falhou → seleciona + "Selecione o código e copie.".
+- Rodapé: `role="status"` **Aguardando pagamento** (5 blocos piscam âmbar) → **Pagamento recebido** (blocos verdes) ~1,1 s (reduzido 0,3 s) → Concluído. 3 falhas seguidas → "Sem conexão. Tentando novamente…" no lugar do status.
+- Expirado (servidor): cronômetro **Expirado**, QR coberto "Código expirado", passos/código apagados e desabilitados, rodapé "O código expirou." + **Gerar novo código** (mesma contribuição, troca no lugar).
+- **Voltar** (alterar contribuição) não descarta Pix nem para polling: etapas 1–3 mostram **Você tem um Pix pendente.** + **Voltar ao Pix** + "Ao gerar outro Pix, o código anterior será substituído." (back cancela a anterior).
+- Sair no Pix: "O Pix de R$ N para {ONG} continua valendo por mais M min. Se você pagar depois, a contribuição é confirmada do mesmo jeito." (M de `expiresAt`). Fechar mantém Pix e polling.
 
-**Verificação** — `node scripts/check-contribution.mjs`: máscara/centavos, colagem, precisão; nova contribuição após confirmação, Pix preservado ao fechar, confirmação de outra cobrança ignorada e acesso pelo toast. Sem servidor/navegador.
+**5 · Concluído** (`DoneStep`) — `BuildingRise` (placa = cidade) + **Obrigado, {primeiro nome}!** (sem nome: **Obrigado pela contribuição!**). Texto: contribuição de R$ N para {ONG} confirmada + "Seu edifício já está de pé em {cidade}." ou "O edifício cresceu.". **Comprovante da contribuição**: Para, Valor, Data e hora (quando a tela soube do pagamento — back só devolve `donationId`), Forma de pagamento Pix, ID da transação (`charge.id`). Sem "enviamos cópia por e-mail": back não envia. **Baixar comprovante** = `.txt` gerado no navegador (Blob) com as mesmas linhas → **Comprovante baixado**. **Fazer outra contribuição** zera. **Ver meu edifício** fecha sem pergunta e chama `onViewBuilding`. Fechar no Concluído zera (depois da saída).
+
+**Estado** — `Draft` (`step`, escolhas, `owner`, `charge`, `expired`, `received`, `done`) vive em `useContribution`, chamado no topo do `ContributeDialog` — montado mesmo fechado, fora do `DialogContent`. `owner` = conta de cada escolha (`patch`); ≠ conta atual (outra conta ou sair) → recomeça, escolhas e Pix somem da tela; visitante que entra segue. Cobrança de outra sessão nunca reaproveitada.
+- Polling 3 s só com Pix pendente; aba oculta não consulta; `visibilitychange` consulta ao voltar; 1 requisição por vez. `handleStatus` ignora outra cobrança e tudo depois do pago → `onPaid` **uma vez**.
+- Pago com modal aberto → `received` → Concluído. Fechado, ou fechado durante "Pagamento recebido" → zera + toast **Pagamento confirmado.** com **Ver edifício**.
+- Retomada: `userId` muda → `getPendingCharge`. Fluxo intocado abre no Pix (preenche ONG/valor/edifício); fluxo começado (ex.: login na confirmação) só ganha o aviso. Nunca abre o modal sozinho.
+- Pago: `CitySceneEditor` acrescenta `ongId` a `DonationRecord.ongIds` sem duplicar; filtro/card/menu reconhecem todas as ONGs do edifício. Com contribuição aberta, card e barra da seleção anterior ficam ocultos.
+
+**Verificação** — `node scripts/check-contribution.mjs`: máscara/centavos; roda `handleStatus`/`close`/`requestClose` reais (outra cobrança ignorada, `expired`, `onPaid` uma vez aberto/fechado/fechando no recebido, toast, texto de saída); `patch`/`stale` reais na troca de conta antes do Pix; polling e retomada só no hook; formatos `Draft`/`Done`; `initialOngId` real (abre no Valor, só na abertura; fora da lista ignora); `ongProfile` só snapshot + perfil público (sem API: só nome; sem razão social/CNPJ/selo); copy sem teste/"Doar"/e-mail. Sem servidor/navegador.
 
 | Prop | Tipo | Descrição |
 |---|---|---|
 | `open` / `onOpenChange` | `boolean` / `(open) => void` | Controlado pelo editor |
-| `ongs` | `readonly Ong[]` | ONGs do snapshot |
+| `showTrigger` | `boolean?` | Botão **Contribuir**; padrão `true` |
+| `ongs` | `readonly Ong[]` | Quais ONGs aparecem (snapshot); perfil vem de `fetchOngs()` ([[#Dados da ONG]]) |
 | `buildings` | `readonly MyDonation[]` | Edifícios próprios: destinos para aumentar |
 | `onRequestLogin` | `() => void` | Abre `AuthDialog` |
-| `onPaid` | `(c, donationId) => void` | Relê `/donation/me`, mescla edifício novo/maior e atualiza catálogo ([[donation-api#Edifícios do usuário no login]]) |
-| `onViewBuilding` | `(donationId) => void` | `handleOpenDonation(id, false)`: revela/foca e abre visualização dedicada, com detalhes opcionais |
+| `onPaid` | `(c, donationId) => void` | Uma vez por cobrança. Relê `/donation/me`, mescla edifício novo/maior ([[donation-api#Edifícios do usuário no login]]) |
+| `onViewBuilding` | `(donationId) => void` | `handleOpenDonation(id, false)`: foca o prédio na navegação de Meus edifícios, sem abrir card |
+| `initialOngId` | `number \| null?` | Abrir já com essa ONG, direto no Valor; fora de `ongs` → ignora |
 
-Copy sem "Doar"/"Construir"/"prédio". Decisões (login, R$ 25, validade, Pix pendente) vêm da pesquisa + supervisão — ver [[contribution-api]].
+Copy sem "Doar"/"Construir"/"prédio": "contribuição/contribuir". Grafia **Pix**, nunca "PIX". Decisões de pagamento (login, validade, Pix pendente) — ver [[contribution-api]].
+
+#### Dados da ONG
+
+`ongs` (snapshot da cena: `id`, `name`, `profile_image`) decide quais ONGs existem; lista aparece na hora. Modal aberto → `useContribution` chama `fetchOngs()` (`src/api/ongApi.ts`, `GET /ong`) uma vez; sucesso guarda `PublicOng` por `id` e enriquece cada cartão via `ongProfile(ong, publicOng)` (`src/lib/ongProfile.ts`, idêntico ao da beta). Carregando, falha ou rota ausente (404) → cartão só com nome e logo, nada inventado; falha tenta de novo ao reabrir.
+
+| Campo | Onde aparece | Origem | Sem dado |
+|---|---|---|---|
+| `name` | tudo | snapshot `ong.name` | — |
+| `city` | lista, busca, Valor, Confirmação | `city` → "Cidade, UF" | linha some |
+| `bio` | lista e Valor (2 linhas), cartão aberto (inteira), painel | `bio` (≤ 200) | linha some |
+| `thumb` | lista, Valor, Confirmação | `profile_image` ?? `images[0].url`; antes da API, logo do snapshot | iniciais (`Avatar`; também se imagem falha) |
+| `photos` | cartão aberto (grade de 3), mosaico do painel | `images`, até 3; `alt` "Foto N de {nome}" | grade some |
+| `stats` | cartão aberto, painel | `rescued_animals` → "N animais resgatados"; `received` → "R$ N recebidos pelo Cidoe" | resgatados nulo some; recebidos 0 some (igual ao `OngProfileDialog`) |
+| `bank` | não usado na main | — | recebedor = `PixCharge.receiverName` real ("Cidoe"), só no Pix |
+
+Mosaico do painel: 1 foto ocupa tudo, 2 lado a lado, 3 = grande + duas. Sem razão social, CNPJ nem selo "ONG verificada" (nem no comprovante): cadastro não tem, decisão do dono.
+
+**Ver perfil** (link) — painel (desktop, pé ao lado de **Escolher esta ONG**) e cartão aberto (celular, fim do `Slot`) abrem `OngProfileDialog` por cima, `initial` = `PublicOng` já carregado (sem ele, perfil busca sozinho). Contribuir pelo perfil → escolhe ONG, fecha perfil, segue para Valor. Cartão inteiro é rádio e `Slot` é `pointer-events-none`: só botão tem `pointer-events-auto`. Tab: rádio → **Ver perfil** → CTA.
+
+**`initialOngId`** — abrir com id da lista (contribuir pelo perfil aberto do card do edifício) → ONG escolhida, direto no Valor (resto do `Draft` fica, inclusive Pix pendente: aviso **Voltar ao Pix** aparece). Fora da lista → ignora, abre normal. Detecta só a abertura (`open` false → true).
 
 ---
 
@@ -343,18 +366,54 @@ Card só-leitura do edifício clicado. Canto superior direito, sem dim: cena seg
 
 Na visualização dedicada de **Meus edifícios**, fechar o card (ou Esc) só esconde os detalhes e mantém a navegação/foco, com a interface geral oculta. O card começa fechado; **Ver como visitante** no rodapé o abre. Fora desse modo, clique em edifício abre informações e fechar limpa o foco.
 
-Mostra valor (BRL), `Cidade · UF`, chip da ONG — do snapshot público. Imagem (`<Photo ratio="3/2">`), nome e descrição vêm do perfil ([[contribution-api]], `fetchBuildingProfile` no clique; aparece quando chega). Rótulo **Seu edifício** quando dono; senão **Edifício**. Quem pode editar vê link **Adicionar/Editar nome e imagem** → [[#BuildingProfileForm.tsx|BuildingProfileDialog]]. Dono do prédio (e admin) vê **Administrar** → [[#BuildingManageDialog.tsx|BuildingManageDialog]]. Edifício alheio ou sem login: sem administração. Regra em [[donation-api#Quem pode editar]].
+Mostra valor (BRL), `Cidade · UF`, ONGs do edifício (`donation.ongIds`) — do snapshot público. Cada ONG = linha `<button>` (nome acessível "Ver perfil de {nome}", hover `bg-accent`, `focus-inset`): iniciais mono 10px (`initials` de `src/lib/utils.ts`, "Lar dos Bigodes" → LB) em placa `pixel-thin` com bisel `verde-700`, nome, seta ▸ → [[#OngProfileDialog.tsx]]. Card da main não tem barra de divisão nem valor por ONG (beta tem). Imagem (`<Photo ratio="3/2">`), nome e descrição vêm do perfil ([[contribution-api]], `fetchBuildingProfile` no clique; aparece quando chega). Rótulo **Seu edifício** quando dono; senão **Edifício**. Quem pode editar vê link **Adicionar/Editar nome e imagem** → [[#BuildingProfileForm.tsx|BuildingProfileDialog]]. Dono do prédio (e admin) vê **Administrar** → [[#BuildingManageDialog.tsx|BuildingManageDialog]]. Edifício alheio ou sem login: sem administração. Regra em [[donation-api#Quem pode editar]].
 
 | Prop | Tipo | Descrição |
 |---|---|---|
 | `value` | `number` | Valor da doação |
-| `ongName` | `string?` | Nome da ONG |
+| `ongs` | `{ id, name }[]` | ONGs do edifício (snapshot); vazio = sem linha |
+| `onViewOng` | `(ongId) => void` | Linha da ONG: abre [[#OngProfileDialog.tsx]] |
 | `place` | `string?` | `"Cidade · UF"` |
 | `isOwn` | `boolean` | Doação da sessão atual |
 | `onManage` | `() => void` opcional | Abre administração; ausente = só leitura |
 | `profile` | `BuildingProfile \| null` opcional | Imagem, nome, descrição |
 | `onEditProfile` | `() => void` opcional | Ausente = sem link de edição |
 | `onClose` | `() => void` | Fecha e limpa o foco |
+
+---
+
+### `OngProfileDialog.tsx`
+
+Perfil público da ONG. Design `PerfilONG` (só modal; moldura de apresentação fora). Arquivo idêntico ao da beta. Abre pela linha da ONG no [[#BuildingInfoModal.tsx]] e pelo **Ver perfil** do [[#ContributeDialog.tsx]]. **Doar** = decisão do dono (exceção à [[desingn-system-index#Copy]]); quem abre decide o que faz.
+
+- **Dados** — `fetchOng(id, signal)` (`src/api/ongApi.ts`, `GET /ong/:id`, tipo `PublicOng`). `initial` com mesmo `id` mostra na hora, sem buscar. Fechar/desmontar aborta. 404 → **Perfil indisponível.**; outro erro → `ErrorMark` + **Não deu para carregar o perfil.** + **Tentar de novo** (`Button` `link`, `role="alert"`). Estado zera em `onCloseAutoFocus` (depois da saída): cada abertura busca de novo. Busca abortada no meio do fade de saída do estado (lista do Contribuir chegou com `initial`, ou fechou) → miolo volta à opacidade pelo `animate` do motion (estilo direto era reescrito pelo valor do motion → perfil invisível). Conteúdo segue na tela durante saída (última ONG guardada).
+- **Moldura** — `DialogContent` do DS (`pixel bevel-edge bevel-w-6`, overlay `bg-tinta/72`), `p-0 pb-1.5`, `overflow-hidden`, só corpo rola (`overscroll-contain`). Celular `w-[calc(100%-24px)] max-w-[400px]` × `min(640px, viewport − 48px)`; `md` 480px (até tela − 80px) × `min(640px, viewport − 80px)`. Viewport = `--viewport-height` ([[#Teclado no mobile]]). Tamanho fixo entre estados.
+- **Fechar** — só X pixel 10×9 ×2, sem caixa (`DialogClose` `size-11`, canto, `focus-inset`, `aria-label="Fechar"`). Sobre capa ou esqueleto: contorno tinta + miolo papel (hover `verde-100`); sem capa: tinta (hover `primary`).
+
+Ordem (campo vazio some):
+
+1. Capa = `images[0]`, faixa 3:1, `object-[center_35%]`, régua tinta 3px embaixo, espera `bg-muted`. Sem fotos: sem capa, conteúdo começa com respiro.
+2. Identidade — celular: logo sozinha na 1ª linha (sobe 24px na capa), [nome + meta | **Doar**] embaixo; `md`: [logo | nome + meta | **Doar**] numa linha (logo 72px sobe 28px). Logo = `profile_image` em placa `bg-card pixel pixel-thin` 64px, `p-1.5`, `object-contain`; sem logo → iniciais (`initials` de `src/lib/utils.ts`, mono 18px 600 `verde-700`, bisel 6px `verde-700`). Nome `h2` 18px 800 (`md` 20px). Meta mono 12px `muted-foreground`: `Curitiba/PR · desde 2011` (parte faltando sai; sem as duas, linha some).
+3. **Doar** — `Button` default (40px), `aria-label="Doar para {nome}"` → `onDonate(id)`.
+4. Bio 14px (`md` 15px) `muted-foreground`.
+5. Números — grade de 3 colunas iguais; `strong` 18px 800 (`md` 20px) + rótulo 12px (`md` 13px). `{rescued_animals} animais resgatados` (some se nulo) · `R$ {received} recebidos pelo Cidoe` (`formatBRL`: centavos só quando há; some se 0). 3º número do design (**já resgatados**) removido pelo dono. Lista vazia some.
+6. Fotos = `images.slice(1)`, `Photo` 1:1 `pixel-thin`, `loading="lazy"`, `alt="Foto N de {nome}"` (capa = Foto 1). Celular: faixa de 104px rolando para o lado (`snap-x snap-mandatory`), sangra até a borda, região `aria-label="Fotos de {nome}"` focável (rola pelo teclado); `md`: grade de 3, fora do Tab (não rola; `useIsMobile`).
+7. Redes — Instagram, Facebook, TikTok (só preenchidas): texto 14px 700 `verde-700` sublinhado + seta pixel ↗, hover tinta; nova aba (`noopener noreferrer`), `aria-label="{Rede} de {nome}, abre em nova aba"`.
+
+- **Carregando** — `Skeleton` (pulso; parado com movimento reduzido) no lugar de capa, logo, nome, meta, botão, 3 linhas e 3 números; `aria-busy`; leitor ouve "Carregando o perfil" (`role="status"`, `sr-only`).
+- **Acessibilidade** — título de cada estado é `DialogTitle` (nome; `asChild` em "Carregando o perfil", frase de erro, indisponível): `aria-labelledby` segue estado atual. Classe do título de erro/indisponível (15px 700) vai no `DialogTitle`, não no filho: `Slot` só concatena e o `text-[26px]` do DS vencia. Abrir foca o próprio modal, não o X, sem contorno (`outline-none!`: `:focus-visible` global contornava o modal inteiro ao abrir pelo teclado). Esc e Tab preso: Radix. Foco de volta para quem abriu: componente guarda o elemento focado em `onOpenAutoFocus` e devolve em `onCloseAutoFocus` (Radix só devolve ao `DialogTrigger`, que não existe aqui); só se ele ainda existe e ninguém pegou o foco (**Doar** abre o Contribuir, que foca o título).
+- **Animação** (`motion/react`) — modal sobe 16px em mola (0,4 s), véu em fade, itens `[data-in]` em cascata (60 ms). Troca de estado: atual some em 140 ms, novo entra em cascata, corpo volta ao topo. Movimento reduzido: nada anima no modal (`motion-reduce:animate-none!`); só véu mantém fade curto do `DialogOverlay`.
+
+| Prop | Tipo | Descrição |
+|---|---|---|
+| `ongId` | `number \| null` | ONG aberta; `null` = fechado |
+| `initial` | `PublicOng?` | Já carregado (lista do Contribuir): mostra na hora, sem buscar |
+| `onClose` | `() => void` | X, Esc, clique fora |
+| `onDonate` | `(ongId) => void` | **Doar** |
+
+Editor (`CitySceneEditor`): `profileOngId` abre pela linha do card. Card do edifício fica aberto por baixo do véu: fechar perfil devolve foco à linha da ONG, câmera segue no edifício. **Doar** → fecha perfil, `contributeOngId` + `contributeOpen` (`initialOngId` → ONG escolhida, direto no Valor); card some com Contribuir aberto (regra já existente) e volta ao fechar. `contributeOngId` zera ao fechar Contribuir (`onOpenChange(false)`).
+
+Fora do design: bisel 6px + overlay `bg-tinta/72` do DS (design: só borda + véu em `rgba`; mesmo desvio do modal de contribuição), breakpoint `md` 768px (design: 700px), **Doar** com sombra dura do `Button` (design: sem sombra), fotos com espera/falha do `Photo`, esqueleto com pulso do `Skeleton`. Desvios em [[desingn-system-index#Desvios conscientes]].
 
 ---
 

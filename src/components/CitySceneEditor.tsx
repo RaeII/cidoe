@@ -5,6 +5,7 @@ import { ReferralHud } from "./referral/ReferralHud";
 import { BuildingHeightInput } from "./html/BuildingHeightInput";
 import { BuildingManageDialog } from "./html/BuildingManageDialog";
 import { BuildingInfoModal } from "./html/BuildingInfoModal";
+import { OngProfileDialog } from "./html/OngProfileDialog";
 import { MyBuildingsNavigation } from "./html/MyBuildingsNavigation";
 import { BuildingLayoutCard } from "./html/BuildingLayoutCard";
 import { CityControlPanel } from "./html/CityControlPanel";
@@ -146,6 +147,9 @@ export function CitySceneEditor() {
   // Teto de edifícios na cena (null = todos). Corta as doações de menor valor.
   const [visibleLimit, setVisibleLimit] = useState<number | null>(null);
   const [contributeOpen, setContributeOpen] = useState(false);
+  // Perfil da ONG aberto pela linha do card; "Doar" leva ao Contribuir com ela já escolhida.
+  const [profileOngId, setProfileOngId] = useState<number | null>(null);
+  const [contributeOngId, setContributeOngId] = useState<number | null>(null);
   // Login controlado aqui: o modal de contribuição também pede login.
   const [authOpen, setAuthOpen] = useState(false);
   const [profileEditId, setProfileEditId] = useState<number | null>(null);
@@ -386,7 +390,7 @@ export function CitySceneEditor() {
     const city = cities.find((c) => c.id === donation.cityId);
     return {
       value: donation.value,
-      ongName: ongs.filter((o) => donation.ongIds.includes(o.id)).map((o) => o.name).join(", "),
+      ongs: ongs.filter((o) => donation.ongIds.includes(o.id)),
       place: city ? `${city.name} · ${city.uf}` : undefined,
     };
   }, [infoBuildingId, donations, cities, ongs]);
@@ -733,7 +737,11 @@ export function CitySceneEditor() {
         <ContributeDialog
           open={contributeOpen}
           showTrigger={uiVisibility.contributeButton}
-          onOpenChange={setContributeOpen}
+          onOpenChange={(open) => {
+            setContributeOpen(open);
+            if (!open) setContributeOngId(null);
+          }}
+          initialOngId={contributeOngId}
           ongs={ongs}
           buildings={myDonations}
           onRequestLogin={() => setAuthOpen(true)}
@@ -835,7 +843,8 @@ export function CitySceneEditor() {
       {!contributeOpen && showBuildingInfo && infoBuildingId !== null && infoBuilding && (
         <BuildingInfoModal
           value={infoBuilding.value}
-          ongName={infoBuilding.ongName}
+          ongs={infoBuilding.ongs}
+          onViewOng={setProfileOngId}
           place={infoBuilding.place}
           isOwn={ownedDonationIds.has(infoBuildingId)}
           onManage={canEdit(infoBuildingId) ? handleManageFromInfo : undefined}
@@ -844,6 +853,16 @@ export function CitySceneEditor() {
           onClose={myBuildingsOpen && currentMyBuilding ? () => setShowBuildingInfo(false) : handleCloseInfo}
         />
       )}
+      {/* Card fica aberto por baixo: fechar o perfil devolve o foco à linha da ONG. "Doar" abre o Contribuir, que esconde o card. */}
+      <OngProfileDialog
+        ongId={profileOngId}
+        onClose={() => setProfileOngId(null)}
+        onDonate={(ongId) => {
+          setProfileOngId(null);
+          setContributeOngId(ongId);
+          setContributeOpen(true);
+        }}
+      />
       {/* "Ver como visitante" troca o rodapé da navegação por este Voltar, no mesmo lugar. */}
       {booted && myBuildingsOpen && currentMyBuilding && !contributeOpen && showBuildingInfo && selectedBuildingId === null && (
         <div className="pointer-events-none absolute inset-x-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-40 flex justify-center sm:bottom-6">

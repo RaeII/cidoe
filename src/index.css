@@ -56,6 +56,8 @@
   --color-verde-hover: #5a7b50;
   --color-verde-700: #3a5134;
   --color-verde-100: #dce4d5;
+  /* Chão da arte do "Concluído" no modal de contribuição (`BuildingRise`). */
+  --color-verde-200: #bccbb0;
   --color-papel: #f2eee3;
   --color-papel-claro: #fbf9f3;
   --color-papel-300: #d9d3c2;

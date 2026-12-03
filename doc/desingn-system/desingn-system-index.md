@@ -46,6 +46,7 @@ Tons de apoio:
 | `verde-700` | `#3A5134` | Bisel verde, estado pressionado, texto ghost |
 | `verde-hover` | `#5A7B50` | Hover do botão primário |
 | `verde-100` | `#DCE4D5` | Seleção, hover, prefixo de campo (`accent`, `secondary`) |
+| `verde-200` | `#BCCBB0` | Chão da arte do Concluído no modal de contribuição (`BuildingRise`) |
 | `papel-claro` | `#FBF9F3` | Card, popover, campo (`card`) |
 | `papel-300` | `#D9D3C2` | Bisel claro (`edge`), bloco vazio (`muted`), hairline (`border`) |
 | `ambar-700` | `#B47D22` | Bisel da moeda, borda de erro |
@@ -150,7 +151,12 @@ Loading inicial da cena (design `LoadingInicial`): barra própria de 10 blocos c
 
 ### 5 · Ícones em pixel
 
-Grade 8×8, uma ou duas cores da marca. `pixel-icon.tsx`: `PixelClose`, `PixelCheck`, `PixelChevronDown`, `PixelArrow`, `PixelHeart`, `PixelPaw`, `PixelBuilding`, `PixelCoin` (sempre âmbar), `CidoeLogo` (exceção: logo oficial em `<img>`, verde-oliva no claro / branca no `.dark`), `ErrorMark` ("!" de erro), `PixelPhoto` (foto indisponível). Gato/cachorro (`PixelCat`, `PixelDog`) usam pelagem real — mascote espiando por cima de modal/card, só onde o pai não tem `overflow` (senão corta).
+Grade 8×8, uma ou duas cores da marca. `pixel-icon.tsx`: `PixelClose`, `PixelCheck`, `PixelChevronDown`, `PixelArrow`, `PixelHeart`, `PixelPaw`, `PixelBuilding`, `PixelCoin` (sempre âmbar), `CidoeLogo` (exceção: logo oficial em `<img>`, verde-oliva no claro / branca no `.dark`), `ErrorMark` ("!" de erro), `PixelPhoto` (foto indisponível), `PixelTimer` (cronômetro do Pix), `PixelCopy` (copiar código), `PixelVerified` (selo "ONG verificada": disco verde, check papel, cor fixa). Novos 8×8 saem ×2 (16px).
+
+Arte do modal de contribuição: `src/components/html/donate/DonationArt.tsx`.
+- `QrReveal`: moldura do QR (papel-claro, borda pixel); filho revela em blocos 6×6 sumindo na diagonal. QR raster de fundo branco → `mix-blend-multiply` na `<img>` iguala ao papel.
+- `BuildingRise`: arte do "Concluído" — andares sobem um a um, telhado acompanha, faíscas no fim; aumentar = 3 andares cinza + 2 âmbar. Sprite ×2, ×6 a partir de `md`.
+Animam no mount (`motion`), param no unmount; movimento reduzido → estado final parado. Gato/cachorro (`PixelCat`, `PixelDog`) usam pelagem real — mascote espiando por cima de modal/card, só onde o pai não tem `overflow` (senão corta).
 
 Lucide segue onde não há ícone pixel; terminação reta via CSS global (`.lucide`).
 
@@ -173,7 +179,7 @@ Seção 05 do DS. Três tipos, cada um com papel. Moldura sempre a mesma: canto 
 | B · Cena da cidade | Mostra recompensa | Captura da cena 3D. Sangra até a borda no HUD e no vídeo; moldura só dentro de página | 16:9 · 9:16 |
 | C · Sprite em pixel | Tempero, nunca protagonista | Bicho/objeto em grade 8×8 ou 16×16. Escala só inteira (×2 ×3 ×4 ×6 ×8, nunca ×1,5), sem suavização: SVG `shapeRendering="crispEdges"`, raster `image-rendering: pixelated` | — |
 
-Mascotes do app já em escala inteira: `PixelCat` ×3, `PixelDog` ×4, `PixelCoin` ×2, `PixelPhoto` ×4. Ícone de interface (seção 04) segue tamanho do DS.
+Mascotes do app já em escala inteira: `PixelCat` ×3, `PixelDog` ×4, `PixelCoin` ×2, `PixelPhoto` ×4, `BuildingRise` ×2/×6. Ícone de interface (seção 04) segue tamanho do DS.
 
 ### Proporções (5.2)
 
@@ -364,14 +370,18 @@ App diverge do arquivo do DS só aqui. Mudar qualquer linha = decisão explícit
 | Resumo de Meus edifícios | contorno pixel + bisel, cantos retos | cantos de 14 px e contorno fino, sem bisel | pedido explícito: card menos quadrado, compacto e afastado da borda no mobile; exceção restrita ao resumo de `MyBuildingsNavigation` |
 | Campo | 18px, ≈ 50px, rótulo a 10px | `h-11` (44px), 16px (14px ≥ `md`), rótulo a 8px | densidade de formulário |
 | Gato no modal de contribuição | `PixelCat` espiando | ausente | `DialogContent` tem `overflow-hidden` e altura máxima; precisa de 45px livres acima |
-| Cartão de ONG | foto, descrição, selo, meta | nome, cidades, edifícios | API sem esses dados |
+| Cartão de ONG | foto, descrição, selo, meta | home: nome, cidades, edifícios | Home usa só `Ong` da cena (`id`, `name`, `profile_image`). Modal de contribuição: fotos, bio e números do perfil público ([[html-components#Dados da ONG]]); sem selo (cadastro não verifica) |
 | Título da home | até 96px | até 72px | divide linha com foto; "contribuição" não cabe |
 | Escuro com pegadas | pegada `#36452F` sobre `#2E3A2B` (fundo do 6.7) | sem padrão | escuro só no `/dale` |
 | Skeleton | — | `animate-pulse` em `bg-muted` (`/dale`) | placeholder de layout; não é spinner |
 | Foto da home | foto da ONG, mín. 1200px, legenda com crédito e ano | `cat_dog.jpeg`/`.webp` de banco de imagem, 1024px, sem legenda | ainda sem foto de ONG; crédito desconhecido — não inventar. Trocar quando houver |
 | Imagem enviada pelo usuário | WebP, mín. 1200px | JPEG; edifício 800px, perfil 400px (`resizeImage`) | backend do perfil só aceita JPEG/PNG; Safari não gera WebP em `canvas`; JSON limitado a 1 MB |
+| Iniciais e seta na linha da ONG do card do edifício | mono ≥ 11px; ícone em escala inteira | iniciais mono 10px; seta 5×9 | mesma linha do card da beta (design `ModalPredioA`), levada ao card da main com o perfil da ONG |
+| Botão **Doar** no perfil da ONG | [[#Copy]]: nunca "Doar" | **Doar** em [[html-components#OngProfileDialog.tsx]] | decisão do dono, restrita a esse botão |
+| Capa do perfil da ONG | cinco proporções, `Photo` com moldura | `<img>` 3:1 sangrando no topo, régua tinta 3px embaixo, espera `bg-muted` | design `PerfilONG`: capa baixa deixa logo, nome e **Doar** à vista |
+| Modal do perfil da ONG | design `PerfilONG`: só borda 3px + véu `rgba`, botão sem sombra, breakpoint 700px | `DialogContent` do DS (bisel 6px, overlay `bg-tinta/72`), `Button` default com sombra dura, `md` (768px) | mesmo modal e botão de todo o app; igual ao modal de contribuição |
 
-**Hex permitido** (exceção ao "tokens only"): logo de terceiros na cor oficial (Google em `AuthDialog`; WhatsApp, Facebook, LinkedIn em `ShareDialog` — X usa tinta), pelagem dos mascotes, valores de cor da cena 3D nos painéis de controle (dado do material, não estilo). Logo oficial = PNG/WebP em `public/` (`logo.webp`, `logo-branca.webp`, `favicon-32.png`); admin usa via `CidoeLogo`.
+**Hex permitido** (exceção ao "tokens only"): logo de terceiros na cor oficial (Google em `AuthDialog`; WhatsApp, Facebook, LinkedIn em `ShareDialog` — X usa tinta), pelagem dos mascotes, valores de cor da cena 3D nos painéis de controle (dado do material, não estilo), edifício do "Concluído" no modal de contribuição (`BuildingRise`: mesmas fachadas da cena). Logo oficial = PNG/WebP em `public/` (`logo.webp`, `logo-branca.webp`, `favicon-32.png`); admin usa via `CidoeLogo`.
 
 **Fora do app:** templates de redes sociais (seção 08 do DS: 1080×1920, 1080×1080, 1920×1080, zonas seguras) vivem só no arquivo HTML.
 
