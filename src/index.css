@@ -55,6 +55,8 @@
   --color-verde: #4e6b45;
   --color-verde-hover: #5a7b50;
   --color-verde-700: #3a5134;
+  /* Bisel do card clicável no hover (design CardOng). */
+  --color-verde-150: #c9d5c0;
   --color-verde-100: #dce4d5;
   /* Chão da arte do "Concluído" no modal de contribuição (`BuildingRise`). */
   --color-verde-200: #bccbb0;

@@ -113,12 +113,26 @@ Seção abaixo da cena pública = home do projeto. Composição do [[desingn-sys
 - Hero: kicker mono 13px com logo oficial `public/logo.webp` 48px antes (`loading="lazy"`, abaixo da dobra); título display (até 72px, `leading-[0.98]`, `max-w-[14ch]`); texto 22px `leading-normal` `muted-foreground`; gap 32px.
 - Doações na cidade: placa `pixel bevel-edge bg-card` com total em display verde (Manrope); três placas contador (ícone pixel + número + `mono-label`). Soma em centavos, quantidade de edifícios, ONGs beneficiárias e cidades. Valores acompanham filtros da cena; teto de renderização vale só no canvas.
 - Foto: `<Photo ratio="1/1">` ([[desingn-system-index#Moldura (5.3)|moldura do DS]], 3px, sem bisel) com `public/cat_dog.webp` e `public/cat_dog.jpeg` de reserva — JPG cópia idêntica da `video-2` (1024 × 947); 1:1 recorta só as laterais. `PixelDog` espia por cima (DS 6.6). Foto de banco: trocar por foto de ONG quando houver ([[desingn-system-index#Desvios conscientes]]).
-- ONGs: no máximo **6 cartões** (DS 6.6, grade 1/2/3 colunas), por quantidade de edifícios apoiando; ONG selecionada permanece visível, desempate pelo nome. Cartão: `gap-3.5`; cidades (mono 11px), avatar 72px com `ong.profile_image` (fallback: iniciais; edição em [[ongs]]), nome 26px, edifícios 15px com número em `strong`, botão primário largura total **Ver na cidade**. ONG filtrada = `pixel-ink-verde bg-secondary` + selo **No filtro**. Sem barra de meta: API não expõe meta da ONG. Sem lista individual de edifícios.
+- ONGs: no máximo **6 cards** [[#OngCard.tsx]] (design CardOng), por quantidade de edifícios apoiando; ONG do filtro (`filter.ongId`) primeiro, desempate pelo nome. Grade 1 coluna gap 10px; `md`+ 3 colunas, gap 16px linha × 18px coluna. `summary.ongStats` = `Map<id, contagem>`: só ordena, contagem não aparece. Sem barra de meta: API não expõe meta da ONG. Sem lista individual de edifícios.
+- Perfil dos cards: cidade, bio, foto de `fetchOngs()` (`GET /ong`) + `ongProfile` — mesmo par do [[#Dados da ONG]]. Busca uma vez, só quando lista chega a ~1 tela de distância (`inView` do `motion`, `margin: "100% 0px"`); `root` = ancestral que rola (`scrollRoot`: home rola num `div`, não na janela; sem `root`, margem não vale). Falhou → só nome e logo do snapshot.
+- Entrada dos cards: em sequência, fade + sobe 8px, 320ms, stagger 60ms, atraso 100ms, quando lista aparece (uma vez). Pré-renderizada: nada escondido antes do JS. Movimento reduzido → sem animação.
 - Rodapé (DS): frase 28px `max-w-[24ch]` à esquerda; à direita, mono 12px `muted-foreground`: links **Termos de Uso** e **Política de Privacidade** + rótulo. Link da política na home = exigência do Google para o login ([[termos-e-privacidade]]). `<a href>` simples (não `Link`): seção renderiza sem Router no `check-donation-info`.
-- **Ver na cidade**: aplica `filter.ongId`, preserva localização e retorna suavemente ao canvas. Informações/perfil e administração continuam no acesso existente da cena. **Limpar filtros** reseta tudo.
+- Clique/toque/Enter no card → `onViewOng(id)` = `setProfileOngId` do editor: abre [[#OngProfileDialog.tsx]] daquela ONG (sem `initial`: busca `GET /ong/:id`). Não filtra, não rola. Esc → foco volta ao card; **Doar** → Contribuir. **Limpar filtros** reseta tudo.
 - Loading = `BlockLoader`; erro + retry; estados vazios explícitos. Sem estimar percentual/repasse por ONG: snapshot só informa beneficiárias, não divisão dos valores.
 - `CitySceneEditor`: mesma navegação da `video-2`. Setas usam `scrollTo` suave; botão **Voltar para a cena** fixo aparece após metade da viewport. Roda para baixo não tira usuário da cena; roda para cima no topo da seção retorna automaticamente. Painéis com scroll mantêm seu gesto; listeners removidos no unmount. Scrollbar oculta; runtime, API e autenticação preservados.
-- Check: `node scripts/check-donation-info.mjs`; composição, foto, limite de ONGs, totais, filtros e eventos reais de navegação, sem servidor/navegador.
+- Check: `node scripts/check-donation-info.mjs`; composição, foto, limite e cards de ONG (card abre perfil, não filtra nem rola; nome acessível termina em ", ver perfil"), totais, filtros e eventos reais de navegação, sem servidor/navegador. Cards no app de verdade: `node scripts/check-ong-cards-ui.mjs` ([[#OngCard.tsx]]).
+
+### `OngCard.tsx`
+
+Card de ONG da home (design **CardOng**, projeto "Cidoe Design System"). Props: `ong` (`OngProfile`, [[#Dados da ONG]]), `onView` (abre perfil da ONG). Só na [[#DonationInfoSection.tsx]]. Visual em [[desingn-system-index#Card da home (CardOng)]].
+
+- `<button type="button">` inteiro = alvo, sem botão interno. Hover só com ponteiro (`hover:` do Tailwind v4); transição fundo/sombra 160ms; foco âmbar com offset 6px (`[--focus-offset:6px]`).
+- Foto 48px (`Avatar` default, `loading="lazy"`) só com `thumb`; sem foto → sem quadrado, sem iniciais (≠ modal de contribuição). `AvatarImage` (Radix) só mostra imagem carregada; antes/falha: quadrado `muted`.
+- Cidade e bio só se existirem; nome e bio cortam em 1 linha com reticências.
+- Seta `PixelArrowRight`: hover/foco → `secondary-foreground` + anda 3px (`translate`). `prefers-reduced-motion` → parada.
+- Sempre `bg-card`: sem marcação de ONG filtrada.
+- Nome acessível = conteúdo + sr-only ", ver perfil".
+- Check: `node scripts/check-ong-cards-ui.mjs` (Chrome headless, dev server + API, `GET /api/ong` simulado): desktop 3 colunas e celular 1 coluna, medidas/cores do design, hover, foco, clique/toque/Enter → perfil daquela ONG sem filtro nem rolagem, Esc → foco de volta ao card, busca só perto da tela, entrada animada, movimento reduzido.
 
 ---
 
@@ -307,9 +321,9 @@ Copy sem "Doar"/"Construir"/"prédio": "contribuição/contribuir". Grafia **Pix
 | Campo | Onde aparece | Origem | Sem dado |
 |---|---|---|---|
 | `name` | tudo | snapshot `ong.name` | — |
-| `city` | lista, busca, Valor, Confirmação | `city` → "Cidade, UF" | linha some |
-| `bio` | lista e Valor (2 linhas), cartão aberto (inteira), painel | `bio` (≤ 200) | linha some |
-| `thumb` | lista, Valor, Confirmação | `profile_image` ?? `images[0].url`; antes da API, logo do snapshot | iniciais (`Avatar`; também se imagem falha) |
+| `city` | lista, busca, Valor, Confirmação, card da home | `city` → "Cidade, UF" | linha some |
+| `bio` | lista e Valor (2 linhas), cartão aberto (inteira), painel, card da home (1 linha) | `bio` (≤ 200) | linha some |
+| `thumb` | lista, Valor, Confirmação, card da home | `profile_image` ?? `images[0].url`; antes da API, logo do snapshot | iniciais (`Avatar`; também se imagem falha); card da home: sem quadrado |
 | `photos` | cartão aberto (grade de 3), mosaico do painel | `images`, até 3; `alt` "Foto N de {nome}" | grade some |
 | `stats` | cartão aberto, painel | `rescued_animals` → "N animais resgatados"; `received` → "R$ N recebidos pelo Cidoe" | resgatados nulo some; recebidos 0 some (igual ao `OngProfileDialog`) |
 | `bank` | não usado na main | — | recebedor = `PixCharge.receiverName` real ("Cidoe"), só no Pix |
@@ -384,7 +398,7 @@ Mostra valor (BRL), `Cidade · UF`, ONGs do edifício (`donation.ongIds`) — do
 
 ### `OngProfileDialog.tsx`
 
-Perfil público da ONG. Design `PerfilONG` (só modal; moldura de apresentação fora). Arquivo idêntico ao da beta. Abre pela linha da ONG no [[#BuildingInfoModal.tsx]] e pelo **Ver perfil** do [[#ContributeDialog.tsx]]. **Doar** = decisão do dono (exceção à [[desingn-system-index#Copy]]); quem abre decide o que faz.
+Perfil público da ONG. Design `PerfilONG` (só modal; moldura de apresentação fora). Arquivo idêntico ao da beta. Abre pela linha da ONG no [[#BuildingInfoModal.tsx]], pelo card de ONG da home ([[#OngCard.tsx]]) e pelo **Ver perfil** do [[#ContributeDialog.tsx]]. **Doar** = decisão do dono (exceção à [[desingn-system-index#Copy]]); quem abre decide o que faz.
 
 - **Dados** — `fetchOng(id, signal)` (`src/api/ongApi.ts`, `GET /ong/:id`, tipo `PublicOng`). `initial` com mesmo `id` mostra na hora, sem buscar. Fechar/desmontar aborta. 404 → **Perfil indisponível.**; outro erro → `ErrorMark` + **Não deu para carregar o perfil.** + **Tentar de novo** (`Button` `link`, `role="alert"`). Estado zera em `onCloseAutoFocus` (depois da saída): cada abertura busca de novo. Busca abortada no meio do fade de saída do estado (lista do Contribuir chegou com `initial`, ou fechou) → miolo volta à opacidade pelo `animate` do motion (estilo direto era reescrito pelo valor do motion → perfil invisível). Conteúdo segue na tela durante saída (última ONG guardada).
 - **Moldura** — `DialogContent` do DS (`pixel bevel-edge bevel-w-6`, overlay `bg-tinta/72`), `p-0 pb-1.5`, `overflow-hidden`, só corpo rola (`overscroll-contain`). Celular `w-[calc(100%-24px)] max-w-[400px]` × `min(640px, viewport − 48px)`; `md` 480px (até tela − 80px) × `min(640px, viewport − 80px)`. Viewport = `--viewport-height` ([[#Teclado no mobile]]). Tamanho fixo entre estados.
@@ -402,7 +416,7 @@ Ordem (campo vazio some):
 
 - **Carregando** — `Skeleton` (pulso; parado com movimento reduzido) no lugar de capa, logo, nome, meta, botão, 3 linhas e 3 números; `aria-busy`; leitor ouve "Carregando o perfil" (`role="status"`, `sr-only`).
 - **Acessibilidade** — título de cada estado é `DialogTitle` (nome; `asChild` em "Carregando o perfil", frase de erro, indisponível): `aria-labelledby` segue estado atual. Classe do título de erro/indisponível (15px 700) vai no `DialogTitle`, não no filho: `Slot` só concatena e o `text-[26px]` do DS vencia. Abrir foca o próprio modal, não o X, sem contorno (`outline-none!`: `:focus-visible` global contornava o modal inteiro ao abrir pelo teclado). Esc e Tab preso: Radix. Foco de volta para quem abriu: componente guarda o elemento focado em `onOpenAutoFocus` e devolve em `onCloseAutoFocus` (Radix só devolve ao `DialogTrigger`, que não existe aqui); só se ele ainda existe e ninguém pegou o foco (**Doar** abre o Contribuir, que foca o título).
-- **Animação** (`motion/react`) — modal sobe 16px em mola (0,4 s), véu em fade, itens `[data-in]` em cascata (60 ms). Troca de estado: atual some em 140 ms, novo entra em cascata, corpo volta ao topo. Movimento reduzido: nada anima no modal (`motion-reduce:animate-none!`); só véu mantém fade curto do `DialogOverlay`.
+- **Animação** (`motion/react`) — modal sobe 16px em mola (0,4 s), véu em fade, itens `[data-in]` em cascata (60 ms). Troca de estado: atual some em 140 ms, novo entra em cascata, corpo volta ao topo. Opacidade do miolo volta a 1 pelo `animate` do motion, não por `style`: valor 0 do fade seria repintado no frame seguinte → perfil em branco quando a resposta chega rápido. Movimento reduzido: nada anima no modal (`motion-reduce:animate-none!`); só véu mantém fade curto do `DialogOverlay`.
 
 | Prop | Tipo | Descrição |
 |---|---|---|
@@ -411,7 +425,7 @@ Ordem (campo vazio some):
 | `onClose` | `() => void` | X, Esc, clique fora |
 | `onDonate` | `(ongId) => void` | **Doar** |
 
-Editor (`CitySceneEditor`): `profileOngId` abre pela linha do card. Card do edifício fica aberto por baixo do véu: fechar perfil devolve foco à linha da ONG, câmera segue no edifício. **Doar** → fecha perfil, `contributeOngId` + `contributeOpen` (`initialOngId` → ONG escolhida, direto no Valor); card some com Contribuir aberto (regra já existente) e volta ao fechar. `contributeOngId` zera ao fechar Contribuir (`onOpenChange(false)`).
+Editor (`CitySceneEditor`): `profileOngId` abre pela linha do card do edifício e pelo card de ONG da home (sem `initial`). Card do edifício fica aberto por baixo do véu: fechar perfil devolve foco à linha da ONG, câmera segue no edifício. Home: fechar devolve foco ao card de ONG. **Doar** → fecha perfil, `contributeOngId` + `contributeOpen` (`initialOngId` → ONG escolhida, direto no Valor); card some com Contribuir aberto (regra já existente) e volta ao fechar. `contributeOngId` zera ao fechar Contribuir (`onOpenChange(false)`).
 
 Fora do design: bisel 6px + overlay `bg-tinta/72` do DS (design: só borda + véu em `rgba`; mesmo desvio do modal de contribuição), breakpoint `md` 768px (design: 700px), **Doar** com sombra dura do `Button` (design: sem sombra), fotos com espera/falha do `Photo`, esqueleto com pulso do `Skeleton`. Desvios em [[desingn-system-index#Desvios conscientes]].
 

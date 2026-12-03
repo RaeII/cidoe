@@ -1,14 +1,15 @@
-import { useMemo, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MapPinIcon } from "lucide-react";
+import { animate, inView, stagger } from "motion/react";
 import type { DonationRecord, Ong } from "@/api/donationApi";
+import { fetchOngs, type PublicOng } from "@/api/ongApi";
 import type { DonationFilter, DonationsLoadState } from "@/components/hooks/useDonations";
-import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { OngCard } from "@/components/html/OngCard";
 import { Button } from "@/components/ui/button";
-import { BlockLoader, ErrorMark, PixelArrow, PixelBuilding, PixelDog, PixelPaw } from "@/components/ui/pixel-icon";
+import { BlockLoader, ErrorMark, PixelBuilding, PixelDog, PixelPaw } from "@/components/ui/pixel-icon";
 import { Photo } from "@/components/ui/photo";
 import { PublicPageNav } from "@/components/PublicPageNav";
-import { cn } from "@/lib/utils";
+import { ongProfile } from "@/lib/ongProfile";
 import { PRIVACY_PATH, TERMS_PATH } from "@/lib/legal";
 import { ABOUT_PATH } from "@/lib/seo";
 import { formatBRL } from "@/lib/unlock";
@@ -19,11 +20,19 @@ type DonationInfoSectionProps = {
   filter: DonationFilter;
   loadState: DonationsLoadState;
   onFilterChange: (filter: DonationFilter) => void;
+  /** Card da ONG: abre o perfil. */
   onViewOng: (id: number) => void;
   onRetry: () => void;
 };
 
 const ONG_LIMIT = 6;
+
+/** Ancestral que rola: a home rola num `div`, não na janela; sem ele como `root`, a margem do `inView` não vale. */
+function scrollRoot(el: Element) {
+  let node = el.parentElement;
+  while (node && getComputedStyle(node).overflowY === "visible") node = node.parentElement;
+  return node ?? undefined;
+}
 
 /** Cabeçalho de seção do DS: pata + número em mono verde, título grande. */
 function SectionHead({ index, id, children }: { index: string; id?: string; children: ReactNode }) {
@@ -47,25 +56,45 @@ export function DonationInfoSection({
   const summary = useMemo(() => {
     let totalCents = 0;
     const cityIds = new Set<number>();
-    const ongStats = new Map<number, { count: number; cities: Set<number> }>();
+    const ongStats = new Map<number, number>();
     for (const donation of donations) {
       totalCents += Math.round(donation.value * 100);
       cityIds.add(donation.cityId);
-      for (const ongId of new Set(donation.ongIds)) {
-        const stats = ongStats.get(ongId) ?? { count: 0, cities: new Set<number>() };
-        stats.count += 1;
-        stats.cities.add(donation.cityId);
-        ongStats.set(ongId, stats);
-      }
+      for (const ongId of new Set(donation.ongIds)) ongStats.set(ongId, (ongStats.get(ongId) ?? 0) + 1);
     }
     return { totalRaised: totalCents / 100, cityCount: cityIds.size, ongStats };
   }, [donations]);
   const shownOngs = useMemo(() => [...ongs].sort((a, b) =>
     Number(b.id === filter.ongId) - Number(a.id === filter.ongId)
-    || (summary.ongStats.get(b.id)?.count ?? 0) - (summary.ongStats.get(a.id)?.count ?? 0)
+    || (summary.ongStats.get(b.id) ?? 0) - (summary.ongStats.get(a.id) ?? 0)
     || a.name.localeCompare(b.name, "pt-BR"),
   ).slice(0, ONG_LIMIT), [ongs, summary, filter.ongId]);
   const hasFilter = Object.values(filter).some((value) => value !== undefined);
+
+  const listRef = useRef<HTMLUListElement>(null);
+  const listed = loadState.status === "ready" && shownOngs.length > 0;
+  // Cidade e frase vêm do perfil público: busca uma vez, quando a lista chega perto da tela. Falhou → só nome e logo.
+  const [details, setDetails] = useState<ReadonlyMap<number, PublicOng>>();
+  useEffect(() => {
+    const list = listRef.current;
+    if (!listed || !list || details) return;
+    const controller = new AbortController();
+    const stop = inView(list, () => {
+      fetchOngs(controller.signal).then((all) => setDetails(new Map(all.map((o) => [o.id, o]))), () => {});
+    }, { root: scrollRoot(list), margin: "100% 0px" });
+    return () => {
+      stop();
+      controller.abort();
+    };
+  }, [listed, details]);
+  // Entrada em sequência quando a lista aparece, uma vez. Pré-renderizada: nada fica escondido antes do JS.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!listed || !list || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    return inView(list, () => {
+      animate([...list.children], { opacity: [0, 1], y: [8, 0] }, { duration: 0.32, ease: [0.22, 1, 0.36, 1], delay: stagger(0.06, { startDelay: 0.1 }) });
+    }, { root: scrollRoot(list) });
+  }, [listed]);
 
   return (
     <section id="donation-info" aria-labelledby="donation-info-title" className="min-h-screen w-full bg-background pattern-paws text-foreground">
@@ -147,40 +176,12 @@ export function DonationInfoSection({
               {shownOngs.length === 0 ? (
                 <p className="mt-9 text-muted-foreground">Nenhuma ONG disponível.</p>
               ) : (
-                <ul className="mt-9 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                  {shownOngs.map((ong) => {
-                    const stats = summary.ongStats.get(ong.id);
-                    const count = stats?.count ?? 0;
-                    const cityCount = stats?.cities.size ?? 0;
-                    const active = filter.ongId === ong.id;
-                    return (
-                      <li
-                        key={ong.id}
-                        className={cn("pixel bevel-edge flex flex-col gap-3.5 px-5 pt-5 pb-6", active ? "pixel-ink-verde bg-secondary" : "bg-card")}
-                      >
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          {active && <Badge>No filtro</Badge>}
-                          <span className="font-mono text-[11px] text-muted-foreground">
-                            {cityCount.toLocaleString("pt-BR")} {cityCount === 1 ? "cidade" : "cidades"}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <Avatar size="lg">
-                            {ong.profile_image && <AvatarImage src={ong.profile_image} alt="" loading="lazy" className="object-cover" />}
-                            <AvatarFallback>{ong.name.slice(0, 2).toUpperCase()}</AvatarFallback>
-                          </Avatar>
-                          <h3 className="min-w-0 break-words text-[26px] font-semibold leading-[1.15]">{ong.name}</h3>
-                        </div>
-                        <p className="mt-auto text-[15px]">
-                          <strong>{count.toLocaleString("pt-BR")}</strong> {count === 1 ? "edifício" : "edifícios"}
-                        </p>
-                        <Button
-                          aria-label={"Ver edifícios de " + ong.name + " na cidade"}
-                          onClick={() => onViewOng(ong.id)}
-                        >Ver na cidade<PixelArrow /></Button>
-                      </li>
-                    );
-                  })}
+                <ul ref={listRef} className="mt-9 grid grid-cols-1 gap-2.5 md:grid-cols-3 md:gap-x-[18px] md:gap-y-4">
+                  {shownOngs.map((ong) => (
+                    <li key={ong.id} className="flex">
+                      <OngCard ong={ongProfile(ong, details?.get(ong.id))} onView={() => onViewOng(ong.id)} />
+                    </li>
+                  ))}
                 </ul>
               )}
               <p className="mt-8 text-sm leading-relaxed text-muted-foreground">

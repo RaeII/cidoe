@@ -97,7 +97,8 @@ export function OngProfileDialog({ ongId, initial, onClose, onDonate }: Props) {
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
     const el = viewRef.current;
     if (!el) return;
-    el.style.opacity = "";
+    // Pelo motion, não pelo style: o valor do fadeOut (0) ainda seria pintado no frame seguinte e o miolo sumia.
+    animate(el, { opacity: 1 }, { duration: 0 });
     if (!reduced()) staggerIn(el, 0);
   }, [view]);
 
