@@ -31,6 +31,8 @@ export const PixelCheck = pixelIcon("PixelCheck", "0 1 10 6", 15, 9, "M8 1h2v1h-
 export const PixelChevronDown = pixelIcon("PixelChevronDown", "0 0 7 4", 14, 8, "M0 0h7v1h-7zM1 1h5v1h-5zM2 2h3v1h-3zM3 3h1v1h-1z")
 /** Cursor de menu ▸ — marca a opção ativa. */
 export const PixelArrow = pixelIcon("PixelArrow", "0 0 4 7", 6, 10, "M0 0h1v7h-1zM1 1h1v5h-1zM2 2h1v3h-1zM3 3h1v1h-1z")
+/** Seta → do card clicável (design CardOng). */
+export const PixelArrowRight = pixelIcon("PixelArrowRight", "0 0 8 7", 16, 14, "M4 0h1v1h-1zM5 1h1v1h-1zM6 2h1v1h-1zM0 3h8v1h-8zM6 4h1v1h-1zM5 5h1v1h-1zM4 6h1v1h-1z")
 export const PixelHeart = pixelIcon("PixelHeart", "0 0 8 6", 16, 12, "M1 0h2v1h-2zM5 0h2v1h-2zM0 1h8v2h-8zM1 3h6v1h-6zM2 4h4v1h-4zM3 5h2v1h-2z")
 /** Cadeado: opção ou recurso bloqueado. Fechadura vazada mostra o fundo. */
 export const PixelLock = pixelIcon("PixelLock", "0 0 7 8", 11, 12, "M2 0h3v1h-3zM1 1h1v2h-1zM5 1h1v2h-1zM0 3h7v5h-7zM3 5h1v2h-1z")

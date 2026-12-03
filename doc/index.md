@@ -149,8 +149,9 @@ scripts/
   check-contribution.mjs       ← máscara/colagem/mínimo do valor + useContribution numa vm: pagamento único, falha local, fechar/zerar, troca de conta, 1/3 edifícios, copy e links legais; sem servidor/navegador
   check-contribute-ui.mjs      ← modal de contribuição no Chrome headless, desktop e celular: teclado, foco, erros aria, valor, cidade, pergunta de saída, pagamento, 0/1/3 edifícios, Ver perfil (perfil por cima → Valor), fotos/cidade do perfil público (3 primeiras ONGs enriquecidas), troca de conta, entrar no meio; dev server + API, sessão mocada (URL/REDUCE/SHOTS)
   check-ong-profile-ui.mjs     ← perfil público da ONG no Chrome headless, desktop 1280×800 e celular 360×760: medidas do design PerfilONG, estados (sem fotos/logo/conteúdo, carregando, erro, 404), Tab, Esc, foco de volta, Doar pelo card e pelo Contribuir, corrida da lista; fixture interceptada, sessão mocada (URL/REDUCE/SHOTS/PHOTOS) → [[html-components#OngProfileDialog.tsx]]
+  check-ong-cards-ui.mjs       ← cards de ONG da home no Chrome headless, desktop 3 colunas e celular 1 coluna: medidas/cores do design CardOng, hover, foco, clique/toque/Enter → perfil da ONG sem filtro nem rolagem, Esc → foco volta ao card, busca do perfil só perto da tela, entrada animada, movimento reduzido; dev server + API, `GET /api/ong` e `/api/ong/:id` simulados (URL/CHROME/REDUCE/SHOTS) → [[html-components#OngCard.tsx]]
   check-building-management.mjs ← administração, posse, descarte e foco após filtro/pagamento; sem servidor/navegador
-  check-donation-info.mjs      ← foto, totais, 5 ONGs em linhas, filtros e transição cena/seção; sem servidor/navegador
+  check-donation-info.mjs      ← foto, totais, até 6 cards de ONG clicáveis (abrem perfil, sem filtro nem rolagem, ", ver perfil", logo lazy, sem logo sem quadrado), filtros e transição cena/seção; sem servidor/navegador
   check-scene-stats.mjs        ← feedback público, loading síncrono, diagnóstico admin e controles de distância frente/trás; sem navegador
   check-building-shapes.mjs    ← checa os 15 formatos + o preview do admin sem navegador (`node scripts/check-building-shapes.mjs`)
   check-building-draw-calls.mjs ← grupos por material, triângulos, picking, cache, transparência e dispose; sem navegador/GPU → [[scene-builders#Agrupamento por material (mobile)]]
@@ -279,7 +280,8 @@ src/
       InitialLoading.tsx           ← página de loading da cena (design LoadingInicial): entrada em CSS, barra ligada ao boot, sai em blocos → [[html-components#InitialLoading.tsx]]
       DonationLoadOverlay.tsx      ← card de carregamento dos rebuilds por filtro → [[html-components#DonationLoadOverlay.tsx]]
       DonationFilterBar.tsx
-      DonationInfoSection.tsx     ← home: hero, 01 Doações na cidade, 02 até 6 cartões de ONG, rodapé; fundo `pattern-paws` (DS)
+      DonationInfoSection.tsx     ← home: hero, 01 Doações na cidade, 02 até 6 `OngCard` (perfil público buscado perto da tela, entrada em sequência), rodapé; fundo `pattern-paws` (DS)
+      OngCard.tsx                 ← card de ONG da home (design CardOng): botão inteiro, foto 48px se houver, nome, cidade, bio, seta; clique → perfil da ONG (`OngProfileDialog`) → [[html-components#OngCard.tsx]]
       BuildingInfoModal.tsx          ← card só-leitura do prédio clicado (ModalPredioA: folha na base / placa ao lado do edifício); Administrar/nome e imagem só p/ dono; linha da ONG abre o perfil
       OngProfileDialog.tsx           ← perfil público da ONG (design PerfilONG): capa, logo, bio, números, fotos, redes; **Doar** → Contribuir com a ONG → [[html-components#OngProfileDialog.tsx]]
       MyBuildingsNavigation.tsx     ← modo dedicado: dados no topo, setas laterais, personalizar/detalhes no rodapé e X
@@ -309,7 +311,7 @@ src/
     clubs.ts                       ← helpers do catálogo do evento (time do link, imagens, busca só ativos, troca por posição); só nos chunks lazy → [[evento-times]]
     clubPending.ts                 ← time escolhido pelo visitante antes de entrar (`cidoe:club-pending`, 30 dias) até um login resgatar → [[evento-times#Recompensa do visitante]]
     moneyInput.ts                  ← máscara monetária da contribuição: vírgula/2 casas sempre, milhar e colagem em reais
-    ongProfile.ts                  ← perfil da ONG no modal de contribuição: snapshot `Ong` + `PublicOng` da API (cidade, bio, miniatura, até 3 fotos, números); sem API → só nome e logo → [[html-components#Dados da ONG]]
+    ongProfile.ts                  ← perfil da ONG no modal de contribuição e nos cards da home: snapshot `Ong` + `PublicOng` da API (cidade, bio, miniatura, até 3 fotos, números); sem API → só nome e logo → [[html-components#Dados da ONG]]
     pass.ts                        ← contrato visual e ordenação por esforço estimado
     adminUnlock.ts                 ← alvos de edição por opção/feature
     unlock.ts                      ← fonte única: requisito do passe → texto (badge, frase, o que falta)
@@ -684,6 +686,7 @@ flowchart LR
 | Filtrar doações por região/UF/cidade/ONG | [[donation-api]] |
 | Overlay de carregamento / barra de filtros | [[html-components]] |
 | ONGs e contribuições abaixo da cena | [[html-components#DonationInfoSection.tsx]] |
+| Card de ONG da home (visual, hover, clique → perfil) | [[html-components#OngCard.tsx]] · [[desingn-system-index#Card da home (CardOng)]] |
 | SEO, bots de IA, sitemap, autoria e IndexNow | [[seo]] · `src/lib/seo.ts` · `scripts/prerender.mjs` |
 | Menu público e redes sociais do criador | [[html-components#Menu público (PublicPageNav.tsx)]] · `src/pages/About.tsx` · `CREATOR_SOCIAL_PROFILES` em `src/lib/seo.ts` |
 | Alterar geração dos prédios de doação | [[scene-managers]] |

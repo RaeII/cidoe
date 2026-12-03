@@ -880,7 +880,8 @@ export function CitySceneEditor() {
           onClose={myBuildingsOpen && currentMyBuilding ? () => setShowBuildingInfo(false) : handleCloseInfo}
         />
       )}
-      {/* Card fica aberto por baixo: fechar o perfil devolve o foco à linha da ONG. "Doar" abre o Contribuir, que esconde o card. */}
+      {/* Abre pela linha da ONG no card do edifício (que fica aberto por baixo) ou pelo card de ONG da home; fechar devolve o foco a quem abriu.
+          "Doar" abre o Contribuir, que esconde o card. */}
       <OngProfileDialog
         ongId={profileOngId}
         onClose={() => setProfileOngId(null)}
@@ -999,10 +1000,7 @@ export function CitySceneEditor() {
       filter={filter}
       loadState={loadState}
       onFilterChange={setFilter}
-      onViewOng={(ongId) => {
-        setFilter({ ...filter, ongId });
-        scrollToScene();
-      }}
+      onViewOng={setProfileOngId}
       onRetry={retry}
     />
     </div>

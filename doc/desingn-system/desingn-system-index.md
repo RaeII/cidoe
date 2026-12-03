@@ -49,6 +49,7 @@ Tons de apoio:
 | `verde-500` | `#6E8C63` | 2ª faixa da divisão por ONG (barra + bisel das iniciais) no card do edifício |
 | `verde-300` | `#9FB191` | 3ª faixa da divisão por ONG |
 | `verde-200` | `#BCCBB0` | Alça da folha do card do edifício (mobile) |
+| `verde-150` | `#C9D5C0` | Bisel do card clicável no hover ([[#Card da home (CardOng)]]) |
 | `verde-100` | `#DCE4D5` | Seleção, hover, prefixo de campo (`accent`, `secondary`) |
 | `papel-claro` | `#FBF9F3` | Card, popover, campo (`card`) |
 | `papel-300` | `#D9D3C2` | Bisel claro (`edge`), bloco vazio (`muted`), hairline (`border`) |
@@ -156,7 +157,7 @@ Chamar atenção: sequência curta (~2s) com `motion`, transições suaves (ease
 
 ### 5 · Ícones em pixel
 
-Grade 8×8, uma ou duas cores da marca. `pixel-icon.tsx`: `PixelClose`, `PixelCheck`, `PixelChevronDown`, `PixelArrow`, `PixelHeart`, `PixelLock` (bloqueado), `PixelUpload` (enviar arquivo), `PixelInfo`, `PixelImage` (espaço para imagem do usuário), `PixelPaw`, `PixelBuilding`, `PixelCoin` (sempre âmbar), `CidoeLogo` (exceção: logo oficial em `<img>`, verde-oliva no claro / branca no `.dark`), `ErrorMark` ("!" de erro), `PixelPhoto` (foto indisponível), `PixelTimer` (cronômetro do Pix), `PixelCopy` (copiar código), `PixelVerified` (selo "ONG verificada": disco verde, check papel, cor fixa). Novos 8×8 saem ×2 (16px). Gato/cachorro (`PixelCat`, `PixelDog`) usam pelagem real — mascote espiando por cima de modal/card, só onde o pai não tem `overflow` (senão corta).
+Grade 8×8, uma ou duas cores da marca. `pixel-icon.tsx`: `PixelClose`, `PixelCheck`, `PixelChevronDown`, `PixelArrow`, `PixelArrowRight` (seta → do card clicável, 8×7 ×2), `PixelHeart`, `PixelLock` (bloqueado), `PixelUpload` (enviar arquivo), `PixelInfo`, `PixelImage` (espaço para imagem do usuário), `PixelPaw`, `PixelBuilding`, `PixelCoin` (sempre âmbar), `CidoeLogo` (exceção: logo oficial em `<img>`, verde-oliva no claro / branca no `.dark`), `ErrorMark` ("!" de erro), `PixelPhoto` (foto indisponível), `PixelTimer` (cronômetro do Pix), `PixelCopy` (copiar código), `PixelVerified` (selo "ONG verificada": disco verde, check papel, cor fixa). Novos 8×8 saem ×2 (16px). Gato/cachorro (`PixelCat`, `PixelDog`) usam pelagem real — mascote espiando por cima de modal/card, só onde o pai não tem `overflow` (senão corta).
 
 Arte do modal de contribuição: `src/components/html/donate/DonationArt.tsx`.
 - `QrReveal`: moldura do QR (papel-claro, borda pixel); filho revela em blocos 6×6 sumindo na diagonal. QR raster de fundo branco → `mix-blend-multiply` na `<img>` iguala ao papel.
@@ -238,7 +239,7 @@ Nunca texto direto na foto com véu escuro, degradê ou `text-shadow` — some e
 | Tamanho | `<Avatar size>` | Uso no app |
 |---|---|---|
 | 72 | `lg` | Perfil (`ProfilePanel`) |
-| 48 | `default` | Listas, cartão de pessoa (`ReferralPerson`), cabeçalho do `GameMenu` |
+| 48 | `default` | Listas, cartão de pessoa (`ReferralPerson`), cabeçalho do `GameMenu`, card de ONG da home |
 | 32 | `sm` | HUD, barra lateral do `/dale` (`AppSidebar`, `MobileNav`) |
 | 26 | `sm` + `data-[size=sm]:size-6.5` | Botão do usuário (`AuthMenu`): cabe nos 36px do botão `h-10` com 3px de respiro; botão `pl-1.25 pr-3`, avatar colado à esquerda. Mudar tamanho exige o prefixo `data-[size=…]:` — `size-*` solto perde para a regra do `Avatar` |
 | 96 | — | Logo de ONG: `pixel-thin bg-card p-2` + `object-contain` |
@@ -282,7 +283,7 @@ Logo de ONG (e imagem de holograma no [[html-components#BuildingCustomizer.tsx|p
 | Radio / opção | 20px quadrado; marcado = quadrado verde 10px no centro. Opção em card: `px-3.5 py-3`, rótulo 17px 600 + meta 14px `muted-foreground` à direita; selecionada = `bg-secondary` + `pixel pixel-thin pixel-ink-verde` | nativo |
 | Switch | Trilho 52×26, respiro 4px, bloco 18px. Desligado = trilho `muted` + bloco tinta; ligado = trilho verde + bloco papel. Estado em mono 11px à direita (opcional) | `ui/switch.tsx` |
 | Valor rápido | Botões lado a lado (`flex-1 min-w-16`, gap 6px) `pixel pixel-thin bevel-edge`, 13px bold, `pt-3 pb-[15px]`, sem sombra dura; ativo = verde com `bevel-verde-700` | — |
-| Quantidade | Grupo `pixel pixel-thin`: botões −/+ 48px `bg-secondary` + número 24px 600 em `bg-card` (72px). **Não implementado** — hover do DS (`#C9D5C0`) não tem token; criar antes de usar | — |
+| Quantidade | Grupo `pixel pixel-thin`: botões −/+ 48px `bg-secondary` + número 24px 600 em `bg-card` (72px). **Não implementado** — hover do DS (`#C9D5C0`) = token `verde-150` | — |
 | Abas | `tab text-[13px]` (+ `menu-cursor pl-6` para ▸); lista sem fundo, `border-b` | `tab` no CSS |
 | Barra em anel | Design `PersonalizarPredio`. Categorias em loop infinito na base escura (`bg-tinta`) do painel, 50 px, nomes 15px 800 `papel` com 14 px entre eles. Janela âmbar fixa no centro (`pixel pixel-ink-papel bevel-ambar-700 bg-ambar`, 34 px) acompanha a largura do nome ativo e repete os nomes em tinta por dentro; foco de teclado vira a janela papel com contorno âmbar. Vizinhas menores e mais baixas, seta ▸ para fora (pisca até o 1º gesto); demais somem. Pontos embaixo: ativa 18 px âmbar, demais 6 px verde. Sem degradê nas pontas | `BuildingCustomizer.tsx` |
 | Linha de erro | `<p role="alert" class="flex gap-2 text-sm text-destructive"><ErrorMark />frase</p>` | `ui/pixel-icon.tsx` |
@@ -351,7 +352,22 @@ Página fora da cena (home `donation-info`, telas cheias do `/dale`) segue a pá
 5. Meta: barra 12 blocos (gap 3px, 10px, sem âmbar) + linha 15px "**R$ 8.420** de R$ 12.000" e mono 11px "312 edifícios" à direita.
 6. Botão `default` largura total.
 
-No app (home): sem foto, descrição, selo e meta — `Ong` da API só tem `id` + `nome`. Mostra cidades, nome, edifícios e **Ver na cidade**.
+No app: 6.6 completo não usado. Home usa card compacto abaixo.
+
+### Card da home (CardOng)
+
+Design `CardOng` (projeto "Cidoe Design System"). Card todo = alvo, abre perfil da ONG; seta e hover dizem que dá para clicar. Comportamento: [[html-components#OngCard.tsx]].
+
+| Peça | Spec |
+|---|---|
+| Placa | `<button>` `pixel bevel-edge bg-card m-[3px] min-h-24 px-4 pt-3.5 pb-[18px] gap-3`, sem botão interno |
+| Hover | `bg-secondary` + `bevel-verde-150`; fundo/sombra 160ms ease-out |
+| Pressionado | `bevel-w-2` + `py-4` |
+| Foco | âmbar, offset 6px (`[--focus-offset:6px]`) |
+| Foto | `Avatar` 48px, `m-0.5 self-start`, só se houver; sem foto, sem quadrado (sem iniciais) |
+| Texto | nome 16px 800 `leading-[1.3]`; cidade mono 12px `muted-foreground`; bio 13px `muted-foreground`. Nome e bio em 1 linha com reticências |
+| Seta | `PixelArrowRight` 16×14 `muted-foreground`; hover/foco → `secondary-foreground` (verde-700) + anda 3px; movimento reduzido → parada |
+| Grade | 1 coluna gap 10px; `md`+ 3 colunas, 16px linha × 18px coluna |
 
 ## Modal de contribuição (6.7)
 
@@ -387,7 +403,7 @@ App diverge do arquivo do DS só aqui. Mudar qualquer linha = decisão explícit
 | Resumo de Meus edifícios | contorno pixel + bisel, cantos retos | cantos de 14 px e contorno fino, sem bisel | pedido explícito: card menos quadrado, compacto e afastado da borda no mobile; exceção restrita ao resumo de `MyBuildingsNavigation` |
 | Campo | 18px, ≈ 50px, rótulo a 10px | `h-11` (44px), 16px (14px ≥ `md`), rótulo a 8px | densidade de formulário |
 | Gato no modal de contribuição | `PixelCat` espiando | ausente | `DialogContent` tem `overflow-hidden` e altura máxima; precisa de 45px livres acima |
-| Cartão de ONG | foto, descrição, selo, meta | home: nome, cidades, edifícios | Home usa só `Ong` da cena (`id`, `name`, `profile_image`). Modal de contribuição: fotos, bio e números do perfil público ([[html-components#Dados da ONG]]); sem selo (cadastro não verifica) |
+| Cartão de ONG | foto, descrição, selo, meta | home: card compacto `CardOng` ([[#Card da home (CardOng)]]) | design `CardOng`: card todo clicável, 6 na grade. Modal de contribuição: fotos, bio e números do perfil público ([[html-components#Dados da ONG]]); sem selo (cadastro não verifica) |
 | Título da home | até 96px | até 72px | divide linha com foto; "contribuição" não cabe |
 | Escuro com pegadas | pegada `#36452F` sobre `#2E3A2B` (fundo do 6.7) | sem padrão | escuro só no `/dale` |
 | Skeleton | — | `animate-pulse` em `bg-muted` (`/dale`) | placeholder de layout; não é spinner |
@@ -413,6 +429,11 @@ App diverge do arquivo do DS só aqui. Mudar qualquer linha = decisão explícit
 | Sugestões de valor no modal | "Valor rápido": botões com bisel, ativo verde | `Button` `link` lado a lado, sem estado ativo | design: sugestão só preenche o campo; campo é a escolha |
 | Botão **Doar** no perfil da ONG | [[#Copy]]: nunca "Doar" | **Doar** em [[html-components#OngProfileDialog.tsx]] | decisão do dono, restrita a esse botão |
 | Capa do perfil da ONG | cinco proporções, `Photo` com moldura | `<img>` 3:1 sangrando no topo, régua tinta 3px embaixo, espera `bg-muted` | design `PerfilONG`: capa baixa deixa logo, nome e **Doar** à vista; mesmo padrão da imagem do card do edifício |
+| Card de ONG da home: breakpoint | design `CardOng`: 700px | `md` (768px) | breakpoint padrão do Tailwind no app; sem valor solto |
+| Card de ONG da home: elemento | `<a href="#">` | `<button type="button">` | ação (abre perfil da ONG em modal), não navegação |
+| Card de ONG da home: hover | `:hover` sempre | só com ponteiro (`@media (hover:hover)`) | `hover:` do Tailwind v4; toque não prende hover |
+| Card de ONG da home: cidade | "Cidade/UF" | "Cidade, UF" | formato do `ongProfile`, igual ao modal de contribuição |
+| Card de ONG da home: foto | aparece direto | quadrado `muted` até carregar | `AvatarImage` (Radix) só mostra imagem carregada |
 | Modal do perfil da ONG | design `PerfilONG`: só borda 3px + véu `rgba`, botão sem sombra, breakpoint 700px | `DialogContent` do DS (bisel 6px, overlay `bg-tinta/72`), `Button` default com sombra dura, `md` (768px) | mesmo modal e botão de todo o app; igual ao modal de contribuição |
 
 **Hex permitido** (exceção ao "tokens only"): logo de terceiros na cor oficial (Google em `AuthDialog`; WhatsApp, Facebook, LinkedIn em `ShareDialog` — X usa tinta), pelagem dos mascotes, valores de cor da cena 3D nos painéis de controle (dado do material, não estilo), arte da cidade no aviso de pré-lançamento (fachadas da cena + silhuetas do fundo), edifício do "Concluído" no modal de contribuição (`BuildingRise`: mesmas fachadas da cena). Logo oficial = PNG/WebP em `public/` (`logo.webp`, `logo-branca.webp`, `favicon-32.png`); admin usa via `CidoeLogo`.
