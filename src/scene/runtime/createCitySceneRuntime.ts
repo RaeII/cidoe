@@ -888,7 +888,11 @@ export async function createCitySceneRuntime({
     cullPending = true;
   };
 
-  window.addEventListener("resize", handleResize);
+  // Tamanho do mount, não da janela: altura vem de `--viewport-height`, atualizada no
+  // `visualViewport.resize`, que dispara depois do `window.resize`. Ouvindo a janela, o canvas
+  // ficava com a altura anterior ao crescer e sobrava faixa de papel embaixo.
+  const resizeObserver = new ResizeObserver(handleResize);
+  resizeObserver.observe(mount);
 
   return {
     updateBuildingSettings(settings) {
@@ -1111,7 +1115,7 @@ export async function createCitySceneRuntime({
       cancelAnimationFrame(animationId);
       controls.removeEventListener("start", cancelCameraAnimation);
       clearTimeout(customizationTimer);
-      window.removeEventListener("resize", handleResize);
+      resizeObserver.disconnect();
       intersection.disconnect();
       document.removeEventListener("visibilitychange", handleVisibility);
       scene.removeEventListener("childadded", requestCompile);

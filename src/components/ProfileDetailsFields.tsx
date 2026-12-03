@@ -38,11 +38,15 @@ export function CityCombobox({
   value,
   onChange,
   className,
+  "aria-invalid": invalid,
+  "aria-describedby": describedBy,
 }: {
   id: string;
   value: City | null;
   onChange: (city: City | null) => void;
   className?: string;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
 }) {
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -129,6 +133,8 @@ export function CityCombobox({
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={expanded ? `${listId}-${active}` : undefined}
+          aria-invalid={invalid}
+          aria-describedby={describedBy}
           autoComplete="off"
           spellCheck={false}
           placeholder="Busque sua cidade"

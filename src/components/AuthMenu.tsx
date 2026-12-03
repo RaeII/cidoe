@@ -16,6 +16,7 @@ import type { RewardNotifications } from "@/components/hooks/useCustomizationCat
 import { useAuth } from "@/hooks/useAuth";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { readPendingClub } from "@/lib/clubPending";
+import type { ClubReward } from "@/lib/clubs";
 import { loadGoogleIdentity } from "@/lib/googleIdentity";
 import { AuthDialog, AuthPanel } from "@/components/AuthDialog";
 import { GameMenu, type MyDonation } from "@/components/GameMenu";
@@ -61,6 +62,8 @@ type AuthMenuProps = {
   clubEvent: { club: string | null; pick?: boolean; claim?: boolean } | null;
   onClubChosen: (remap: (keys: readonly string[]) => string[]) => void;
   onClubEventClose: () => void;
+  /** Exemplo e destino da recompensa do time (modal do evento e aba Personalizações). */
+  clubReward: ClubReward;
   /** Abre o evento para resgatar o time que o visitante escolheu antes de entrar. */
   onClubClaim: (club: string) => void;
 };
@@ -83,6 +86,7 @@ export function AuthMenu({
   clubEvent,
   onClubChosen,
   onClubEventClose,
+  clubReward,
   onClubClaim,
 }: AuthMenuProps) {
   const { isAuthenticated, isLoading, user } = useAuth();
@@ -271,11 +275,7 @@ export function AuthMenu({
         startPicking={clubEvent.pick}
         claim={clubEvent.claim}
         onChosen={onClubChosen}
-        onViewMine={() => {
-          onClubEventClose();
-          setMenuTab("customizations");
-          changeMenuOpen(true);
-        }}
+        reward={clubReward}
         onClose={onClubEventClose}
         loginPanel={
           <AuthPanel
@@ -370,12 +370,14 @@ export function AuthMenu({
           referralSummary={summary}
           referralError={summaryError}
           rewards={rewards}
+          clubReward={clubReward}
         />
         {summary && (
           <ShareDialog open={shareOpen} onOpenChange={setShareOpen} url={summary.link} />
         )}
         <ReferralDialog
-          open={referralCode !== "" && !authOpen && !clubEventOpen}
+          // Espera também editor/contribuição: a recompensa do time abre um deles ao fechar o evento.
+          open={referralCode !== "" && !authOpen && !clubEventOpen && !onboardingBlocked}
           code={referralCode}
           preview={referralPreview}
           summary={summary}

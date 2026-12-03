@@ -44,7 +44,7 @@ Recompensa por indicação também real: etapas contam cadastros indicados, sem 
 
 ### Interface
 
-**Pré-lançamento** no HUD público: linha no rodapé da cena, abaixo dos botões ("Pré-lançamento: ONGs e contribuições são de teste"), placa **Período de teste** no hero da home e "ONGs de teste: nenhuma delas existe" na seção de ONGs ([[html-components#Aviso de pré-lançamento (CitySceneEditor.tsx)]]). Modal **Cidoe em pré-lançamento** (design `ModalPreLancamento`: cidade em pixel animada, "Ainda não há pagamento real", **Criar conta** / **Explorar a cidade**) 20 s após a cidade pronta, uma vez por navegador, nunca sobre outro diálogo ([[html-components#ProjectStatusDialog.tsx]]). Metadados usam apresentação permanente da marca, igual à `main`. **Simular contribuição → Confirmar pagamento simulado → Ver meu edifício**. Valores apresentados como simulados; nenhum dinheiro enviado à ONG.
+**Pré-lançamento** no HUD público: linha no rodapé da cena, abaixo dos botões ("Pré-lançamento: ONGs e contribuições são de teste"), placa **Período de teste** no hero da home e "ONGs de teste: nenhuma delas existe" na seção de ONGs ([[html-components#Aviso de pré-lançamento (CitySceneEditor.tsx)]]). Modal **Cidoe em pré-lançamento** (design `ModalPreLancamento`: cidade em pixel animada, "Ainda não há pagamento real", **Criar conta** / **Explorar a cidade**) 20 s após a cidade pronta, uma vez por navegador, nunca sobre outro diálogo ([[html-components#ProjectStatusDialog.tsx]]). Metadados usam apresentação permanente da marca, igual à `main`. **Simular contribuição** → ONG → Valor → Confirmação → Pagamento de teste (**Simular pagamento**) → Concluído → **Ver meu edifício** ([[html-components#ContributeDialog.tsx]]). Valores apresentados como simulados; nenhum dinheiro enviado à ONG.
 
 Botão, painel e atalho `Ctrl+M` das configurações da cena exclusivos de `isAdmin` da sessão da cena. Card de layout e log de câmera também exclusivos de admin. Geradores manuais temporários do canvas deixam de ser montados; criação pública passa pelo fluxo local persistido. **Beta aberto**: qualquer visitante, logado ou não, administra e personaliza qualquer edifício (seed, próprio ou alheio) com todo o catálogo liberado (`editorCatalog`, sem passe). Alteração vale só no navegador. Passe/recompensas seguem com progresso real.
 
@@ -126,7 +126,7 @@ scripts/
   encode-webp.mjs              ← texturas PBR + HDRI → `.webp` (1K), `.low.webp` (512, mobile), `.pmrem.webp` (`npm run textures:webp`)
   encode-ktx2.mjs              ← converte texturas PBR pra KTX2 (`npm run textures:ktx2`); superado pelo WebP
   check-club-event.mjs         ← evento dos times: contrato com o back (slug, key do telão, teto de imagens), key → URL, catálogo (busca, troca por posição), escolha guardada do visitante e todos os estados do modal (resgate, falhas); sem servidor/navegador
-  check-admin-clubs-ui.mjs     ← painel /dale/times no app (Chrome + CDP, dev server): evento, times, apelido, imagens (recorte/miniatura), copiar link, excluir; API do painel simulada; MOBILE=1, SHOTS=pasta → [[evento-times-admin]]
+  check-admin-clubs-ui.mjs     ← painel /dale/times no app (Chrome + CDP, dev server): evento, times, apelido, imagens (recorte/miniatura), copiar link, excluir, aba Torcedores (busca, remover); API do painel simulada; MOBILE=1, SHOTS=pasta → [[evento-times-admin]]
   fixtures/telao.webp          ← escudo 256 px de teste: imagem do telão simulada (check-led-screen-ui, check-admin-clubs-ui) e padrão do `render-building --screen`
   check-pass.mjs               ← ordenação do passe sem servidor/navegador
   check-reward-notifications.mjs ← requests, sessão, respostas atrasadas e confirmação dos avisos; sem servidor/navegador
@@ -139,13 +139,16 @@ scripts/
   check-branding.mjs           ← migração de chaves legadas, quota e check-seo; executar após build
   check-seo.mjs                ← HTML público, autoria, metadados, navegação, sitemap e bots; sem servidor/navegador
   check-public-startup.mjs     ← hidratação, vídeo/login, visibilidade independente, preferências antigas e fotos em cache
+  check-scene-resize.mjs       ← canvas da cidade = tamanho de #city-scene após crescer/encolher a janela (Chrome headless, dev server + API) → [[scene-runtime]]
   check-initial-loading.mjs    ← loading inicial no Chrome headless: entrada não recomeça nas 3 montagens, barra só avança até 100%, sai e desmonta, console limpo; precisa `vite preview` + API (MOBILE/REDUCE/SHOTS)
   prerender.mjs                ← gera HTML estático dos componentes públicos depois do Vite
   submit-indexnow.mjs          ← notifica buscadores após publicar; --dry-run sem rede
   check-analytics.mjs          ← Consent Mode, aceite/recusa, revogação e tag única; sem servidor/navegador
   check-city-search.mjs        ← busca de cidade (acento, prefixo antes de substring, UF, limite) sem navegador
-  check-mobile-keyboard.mjs    ← viewport, teclado, foco, rolagem integral do modal/sugestões, zoom e cleanup sem servidor/navegador
-  check-contribution.mjs       ← máscara monetária + confirmação da simulação local; sem servidor/navegador
+  check-mobile-keyboard.mjs    ← viewport, teclado, foco, modal da contribuição na altura visível com palco rolável, sugestões de cidade, zoom e cleanup sem servidor/navegador
+  check-contribution.mjs       ← máscara/colagem/mínimo do valor + useContribution numa vm: pagamento único, falha local, fechar/zerar, troca de conta, 1/3 edifícios, copy e links legais; sem servidor/navegador
+  check-contribute-ui.mjs      ← modal de contribuição no Chrome headless, desktop e celular: teclado, foco, erros aria, valor, cidade, pergunta de saída, pagamento, 0/1/3 edifícios, Ver perfil (perfil por cima → Valor), fotos/cidade do perfil público (3 primeiras ONGs enriquecidas), troca de conta, entrar no meio; dev server + API, sessão mocada (URL/REDUCE/SHOTS)
+  check-ong-profile-ui.mjs     ← perfil público da ONG no Chrome headless, desktop 1280×800 e celular 360×760: medidas do design PerfilONG, estados (sem fotos/logo/conteúdo, carregando, erro, 404), Tab, Esc, foco de volta, Doar pelo card e pelo Contribuir, corrida da lista; fixture interceptada, sessão mocada (URL/REDUCE/SHOTS/PHOTOS) → [[html-components#OngProfileDialog.tsx]]
   check-building-management.mjs ← administração, posse, descarte e foco após filtro/pagamento; sem servidor/navegador
   check-donation-info.mjs      ← foto, totais, 5 ONGs em linhas, filtros e transição cena/seção; sem servidor/navegador
   check-scene-stats.mjs        ← feedback público, loading síncrono, diagnóstico admin e controles de distância frente/trás; sem navegador
@@ -222,13 +225,13 @@ src/
     Privacy.tsx                 ← /privacidade
   pages/admin/
     Ongs.tsx                    ← /dale/ongs: criar, editar nome/foto, ativar/desativar, excluir
-    Clubs.tsx                   ← /dale/times: evento liga/desliga + números, times (criar, editar, ativar, excluir, copiar link) e imagens → [[evento-times-admin]]
+    Clubs.tsx                   ← /dale/times: evento liga/desliga + números, times (criar, editar, ativar, excluir, copiar link), imagens; aba Torcedores (lista, remover time com confirmação) → [[evento-times-admin]]
     Pass.tsx                    ← página dedicada /dale/passe
-    Users.tsx                   ← /dale/usuarios: busca conta, menu ⋮ (admin/excluir), paginação
+    Users.tsx                   ← /dale/usuarios: busca conta, menu ⋮ (admin/remover doações/excluir), paginação
   components/
     club/
-      ClubEventDialog.tsx       ← evento dos times (lazy): visitante escolhe → login com a recompensa (moldura do vídeo no desktop) → resgate sozinho; oferta, troca (atual → novo), lista, já é seu time (atalho Ver personalizações), conquista com confete → [[evento-times]]
-      MyClubImages.tsx          ← aba Personalizações do GameMenu: "Seu time: X" + imagens do telão (lazy, só com time) → [[evento-times]]
+      ClubEventDialog.tsx       ← evento dos times (lazy): visitante escolhe → login com a recompensa (moldura do vídeo no desktop) → resgate sozinho; oferta, troca (atual → novo), lista, já é seu time e conquista com exemplo no telão + destino (Montar telão / Erguer edifício / Voltar ao telão) → [[evento-times]]
+      MyClubImages.tsx          ← aba Personalizações do GameMenu: "Seu time: X" + imagens do telão + Montar telão / Erguer edifício (lazy, só com time) → [[evento-times]]
     pass/
       PassTrack.tsx             ← trilha/grade reutilizável, um cartão por recompensa
       RewardDialog.tsx          ← conquista em cartões, confete e prévia 3D; delega escolha por indicação → [[passe-front]]
@@ -277,10 +280,12 @@ src/
       DonationLoadOverlay.tsx      ← card de carregamento dos rebuilds por filtro → [[html-components#DonationLoadOverlay.tsx]]
       DonationFilterBar.tsx
       DonationInfoSection.tsx     ← home: hero, 01 Doações na cidade, 02 até 6 cartões de ONG, rodapé; fundo `pattern-paws` (DS)
-      BuildingInfoModal.tsx          ← card só-leitura do prédio clicado (ModalPredioA: folha na base / placa ao lado do edifício); Administrar/nome e imagem só p/ dono
+      BuildingInfoModal.tsx          ← card só-leitura do prédio clicado (ModalPredioA: folha na base / placa ao lado do edifício); Administrar/nome e imagem só p/ dono; linha da ONG abre o perfil
+      OngProfileDialog.tsx           ← perfil público da ONG (design PerfilONG): capa, logo, bio, números, fotos, redes; **Doar** → Contribuir com a ONG → [[html-components#OngProfileDialog.tsx]]
       MyBuildingsNavigation.tsx     ← modo dedicado: dados no topo, setas laterais, personalizar/detalhes no rodapé e X
       donate/
-        ContributeDialog.tsx         ← simulação → pagamento simulado → confirmação local; sem edição
+        ContributeDialog.tsx         ← modal de contribuição (design DoacaoSimulacao): ONG → Valor → Confirmação → Pagamento de teste → Concluído; `useContribution` + uma função por etapa → [[html-components#ContributeDialog.tsx]]
+        DonationArt.tsx              ← arte do modal: `QrReveal`, `SimQr` (QR de teste), `BuildingRise` (edifício subindo no Concluído) → [[desingn-system-index#5 · Ícones em pixel]]
         BuildingProfileForm.tsx      ← imagem/nome/descrição do edifício + dialog de edição
         SimulationNotice.tsx         ← faixa âmbar fixa "contribuições de teste" no rodapé dos modais
       BuildingManageDialog.tsx   ← administração independente: coluna de 416 px, modo Aparência/Informações + Concluir na base escura
@@ -304,6 +309,7 @@ src/
     clubs.ts                       ← helpers do catálogo do evento (time do link, imagens, busca só ativos, troca por posição); só nos chunks lazy → [[evento-times]]
     clubPending.ts                 ← time escolhido pelo visitante antes de entrar (`cidoe:club-pending`, 30 dias) até um login resgatar → [[evento-times#Recompensa do visitante]]
     moneyInput.ts                  ← máscara monetária da contribuição: vírgula/2 casas sempre, milhar e colagem em reais
+    ongProfile.ts                  ← perfil da ONG no modal de contribuição: snapshot `Ong` + `PublicOng` da API (cidade, bio, miniatura, até 3 fotos, números); sem API → só nome e logo → [[html-components#Dados da ONG]]
     pass.ts                        ← contrato visual e ordenação por esforço estimado
     adminUnlock.ts                 ← alvos de edição por opção/feature
     unlock.ts                      ← fonte única: requisito do passe → texto (badge, frase, o que falta)
@@ -456,6 +462,7 @@ Ele guarda todos os estados:
 - `sceneStats`, `hoverInfo`
 - `showControlPanel` — toggle do painel de configuração (escondido por padrão)
 - `infoBuildingId` — edifício clicado; abre [[html-components#BuildingInfoModal.tsx|BuildingInfoModal]]
+- `profileOngId` / `contributeOngId` — linha da ONG no card abre [[html-components#OngProfileDialog.tsx|OngProfileDialog]] (card fica por baixo); **Doar** fecha perfil e abre Contribuir com `initialOngId`
 - `clubEvent` — modal do [[evento-times|evento dos times]] aberto (`?time=` do link, **Trocar time** ou `claim` = resgate da escolha do visitante via `claimClub`); `closeClubEvent` tira `?time` da URL; `handleClubChosen` migra telões montados para o time novo. Enquanto aberto, saída e aviso de pré-lançamento esperam
 - `infoIsOwn` / `viewingOthers` — edifício em foco é do usuário? Alheio → só visualização: card sem Administrar e nome/imagem, sem **Simular contribuição**
 - `selectedBuildingId` — edifício em administração; beta: qualquer edifício, qualquer visitante (ver [[donation-api#Quem pode editar]])
@@ -608,10 +615,13 @@ flowchart LR
 | Visualizar/administrar edifícios próprios       | [[html-components#BuildingManageDialog.tsx]]    |
 | Botão Contribuir / fluxo de contribuição         | [[html-components#ContributeDialog.tsx]]          |
 | Busca de ONG / campo de valor / resumo da simulação     | [[html-components#ContributeDialog.tsx]] · `src/lib/moneyInput.ts` · `scripts/check-contribution.mjs` |
+| Modal de contribuição: etapas, validação, pergunta de saída, animação, visual | [[html-components#ContributeDialog.tsx]] · [[desingn-system-index#Modal de contribuição (6.7)]] · `src/components/html/donate/ContributeDialog.tsx` · `DonationArt.tsx` |
+| Dados da ONG no modal (cidade, bio, fotos, números) / Ver perfil / `initialOngId` | [[html-components#Dados da ONG]] · `src/lib/ongProfile.ts` · `src/api/ongApi.ts` |
 | Pagamento simulado / persistência local | [[contribution-api]]                            |
 | Edifício do usuário aparecer no login            | [[donation-api#Edifícios do usuário no login]]    |
 | Imagem, nome e descrição do edifício             | [[html-components#BuildingProfileForm.tsx]]       |
 | Card de info do prédio / quem pode editar        | [[html-components#BuildingInfoModal.tsx]] · [[donation-api#Quem pode editar]] |
+| Perfil público da ONG (modal, estados, Doar)     | [[html-components#OngProfileDialog.tsx]] · `src/components/html/OngProfileDialog.tsx` · `src/api/ongApi.ts` |
 | Personalização salvar/carregar do banco          | [[donation-api#Personalização persistida]]        |
 | Entender de onde vêm as opções de personalização | [[customization-api]]                             |
 | Cadastrar/ativar cores e opções (admin)          | [[personalizacoes]]                               |
@@ -661,6 +671,7 @@ flowchart LR
 | Evento dos times: link `?time=`, modal, troca única, nada por cima | [[evento-times]] · [[html-components#ClubEventDialog.tsx]] · `src/lib/clubs.ts` |
 | Recompensa do visitante (escolha antes do login, resgate depois) | [[evento-times#Recompensa do visitante]] · `src/lib/clubPending.ts` · `AuthMenu` (`onClubClaim`) |
 | Adicionar time, imagens, ligar/desligar o evento, copiar link | [[evento-times-admin]] · `src/pages/admin/Clubs.tsx` (painel `/dale/times`) |
+| Ver quem tem time / tirar o time do coração de um usuário (teste: refazer a 1ª escolha) | [[evento-times-admin#Aba Torcedores]] · `src/pages/admin/Clubs.tsx` |
 | Medir desempenho da cena / custo de um formato (antes e depois de mexer) | [[relatorio-desempenho-edificios]] · `scripts/measure-scene-performance.mjs` · `scripts/measure-building-geometry.mjs` |
 | Alterar torre residencial com sacadas (residential) | [[scene-builders#createResidentialBuildingMesh.ts]] |
 | Alterar torre de reboco com janelas (apartment)  | [[scene-builders#createApartmentBuildingMesh.ts]] |

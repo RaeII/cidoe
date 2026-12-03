@@ -156,7 +156,14 @@ Chamar atenção: sequência curta (~2s) com `motion`, transições suaves (ease
 
 ### 5 · Ícones em pixel
 
-Grade 8×8, uma ou duas cores da marca. `pixel-icon.tsx`: `PixelClose`, `PixelCheck`, `PixelChevronDown`, `PixelArrow`, `PixelHeart`, `PixelLock` (bloqueado), `PixelUpload` (enviar arquivo), `PixelInfo`, `PixelImage` (espaço para imagem do usuário), `PixelPaw`, `PixelBuilding`, `PixelCoin` (sempre âmbar), `CidoeLogo` (exceção: logo oficial em `<img>`, verde-oliva no claro / branca no `.dark`), `ErrorMark` ("!" de erro), `PixelPhoto` (foto indisponível). Gato/cachorro (`PixelCat`, `PixelDog`) usam pelagem real — mascote espiando por cima de modal/card, só onde o pai não tem `overflow` (senão corta).
+Grade 8×8, uma ou duas cores da marca. `pixel-icon.tsx`: `PixelClose`, `PixelCheck`, `PixelChevronDown`, `PixelArrow`, `PixelHeart`, `PixelLock` (bloqueado), `PixelUpload` (enviar arquivo), `PixelInfo`, `PixelImage` (espaço para imagem do usuário), `PixelPaw`, `PixelBuilding`, `PixelCoin` (sempre âmbar), `CidoeLogo` (exceção: logo oficial em `<img>`, verde-oliva no claro / branca no `.dark`), `ErrorMark` ("!" de erro), `PixelPhoto` (foto indisponível), `PixelTimer` (cronômetro do Pix), `PixelCopy` (copiar código), `PixelVerified` (selo "ONG verificada": disco verde, check papel, cor fixa). Novos 8×8 saem ×2 (16px). Gato/cachorro (`PixelCat`, `PixelDog`) usam pelagem real — mascote espiando por cima de modal/card, só onde o pai não tem `overflow` (senão corta).
+
+Arte do modal de contribuição: `src/components/html/donate/DonationArt.tsx`.
+- `QrReveal`: moldura do QR (papel-claro, borda pixel); filho revela em blocos 6×6 sumindo na diagonal. QR raster de fundo branco → `mix-blend-multiply` na `<img>` iguala ao papel.
+- `SimQr`: QR de teste 37×37 ×4 dentro de `QrReveal`, selo âmbar "QR de teste".
+- `BuildingRise`: arte do "Concluído" — andares sobem um a um, telhado acompanha, faíscas no fim; aumentar = 3 andares cinza + 2 âmbar. Sprite ×2, ×6 a partir de `md`.
+
+Animam no mount (`motion`), param no unmount; movimento reduzido → estado final parado.
 
 Lucide segue onde não há ícone pixel; terminação reta via CSS global (`.lucide`).
 
@@ -179,7 +186,7 @@ Seção 05 do DS. Três tipos, cada um com papel. Moldura sempre a mesma: canto 
 | B · Cena da cidade | Mostra recompensa | Captura da cena 3D. Sangra até a borda no HUD e no vídeo; moldura só dentro de página | 16:9 · 9:16 |
 | C · Sprite em pixel | Tempero, nunca protagonista | Bicho/objeto em grade 8×8 ou 16×16. Escala só inteira (×2 ×3 ×4 ×6 ×8, nunca ×1,5), sem suavização: SVG `shapeRendering="crispEdges"`, raster `image-rendering: pixelated` | — |
 
-Mascotes do app já em escala inteira: `PixelCat` ×3, `PixelDog` ×4, `PixelCoin` ×2, `PixelPhoto` ×4. Ícone de interface (seção 04) segue tamanho do DS.
+Mascotes do app já em escala inteira: `PixelCat` ×3, `PixelDog` ×4, `PixelCoin` ×2, `PixelPhoto` ×4, `SimQr` ×4, `BuildingRise` ×2/×6. Ícone de interface (seção 04) segue tamanho do DS.
 
 ### Proporções (5.2)
 
@@ -287,7 +294,7 @@ Logo de ONG (e imagem de holograma no [[html-components#BuildingCustomizer.tsx|p
 | Card | `pixel bevel-edge bg-card`, padding com +4px embaixo | `ui/card.tsx` |
 | Foto | `<Photo ratio>`: moldura 3px, `object-cover`, espera e falha do DS. Ver [[#Imagem]] | `ui/photo.tsx` |
 | Avatar | Quadrado, `pixel-thin`, `sm` 32 · `default` 48 · `lg` 72; iniciais mono sobre verde-100. Ver [[#Avatares e logos (5.6)]] | `ui/avatar.tsx` |
-| Modal | `pixel bevel-edge bevel-w-6 bg-background`, overlay `bg-tinta/72`, título 26px. Base com `max-h-[calc(var(--viewport-height,100dvh)-2rem)] overflow-y-auto`: altura/centro seguem área visível acima do teclado. Ver [[html-components#Teclado no mobile]]. Fluxo com etapas: `DialogKicker` (barra verde + rótulo mono + fechar). Detalhe em [[#Modal de contribuição (6.7)]] | `ui/dialog.tsx` |
+| Modal | `pixel bevel-edge bevel-w-6 bg-background`, overlay `bg-tinta/72`, título 26px. Base com `max-h-[calc(var(--viewport-height,100dvh)-2rem)] overflow-y-auto`: altura/centro seguem área visível acima do teclado. Ver [[html-components#Teclado no mobile]]. Fluxo com etapas: barra verde + progresso próprios, detalhe em [[#Modal de contribuição (6.7)]] (`DialogKicker` fica no `ui/dialog.tsx`, hoje sem uso) | `ui/dialog.tsx` |
 | Menu/Select | Popover `pixel bg-popover`, item com `menu-cursor` | `ui/select.tsx`, `ui/dropdown-menu.tsx` |
 
 ### Botão
@@ -348,18 +355,27 @@ No app (home): sem foto, descrição, selo e meta — `Ong` da API só tem `id` 
 
 ## Modal de contribuição (6.7)
 
+App segue design `DoacaoSimulacao` (ONG → Valor → Confirmação → Pagamento de teste → Concluído), não o 6.7 do arquivo do DS. Troca de layout em `md` (768px). Divergências do design em [[#Desvios conscientes]].
+
 | Peça | Spec |
 |---|---|
-| Placa | `bg-background` + bisel 6px; `PixelCat` espia em `absolute -top-[45px] right-[60px]` |
-| Topo | `DialogKicker`: "Contribuição · Passo 1 de 2" |
-| Corpo | `px-6 pt-6 pb-[30px]`, gap 20px |
-| Título | 28px 600 + linha 16px `muted-foreground` com ONG em `strong` tinta |
-| Prévia do edifício | `bg-secondary px-4 py-3.5`: ícone + kicker mono 11px `verde-700` + nome 17px 600 + selo âmbar mono 12px "+N XP" à direita |
-| Ações | à direita, gap 16px: `outline` cancelar + `default` com valor |
-| Confiança | mono 11px `muted-foreground`: "Pagamento seguro · CNPJ verificado · Recibo por e-mail" (DS usa 10px; app mínimo 11px) |
-| Sucesso | ícone, título 32px 600 `leading-[1.1]`, texto 17px `muted-foreground`, `BlockBar` 14px sem moldura, botão **Ver na cidade** |
+| Placa | `DialogContent` do DS (`pixel bevel-edge bevel-w-6 bg-background`, overlay `bg-tinta/72`) com `p-0 pb-1.5` (compensa bisel), `overflow-hidden`, `text-foreground`. Celular `w-[calc(100%-24px)] max-w-[420px] h-[min(760px,calc(var(--viewport-height,100dvh)-56px))]`; `md` `w-[920px] max-w-[calc(100%-80px)] h-[min(640px,calc(var(--viewport-height,100dvh)-80px))]`. Tamanho fixo entre etapas. Sem `PixelCat` |
+| Barra | `bg-primary text-primary-foreground`, `h-[52px] pl-4 pr-1` (`md` `h-14 pl-6 pr-2`), gap 10px. Título 16px 800 `tracking-[-0.01em]`, trunca (`md` 18px). Selo **Teste** `bg-ambar text-tinta` mono 11px `px-[7px] pt-1 pb-[5px]`. X `size-11` + `PixelClose`, hover `bg-verde-700` |
+| Progresso desktop | `md`+: grade 4 colunas `px-7 pt-3.5 pb-1.5`. Marcador 24px mono 13px 600: feito `bg-verde-700` + `PixelCheck`, atual `bg-primary`, futuro `bg-muted text-muted-foreground`; cor troca em `steps(3)` 260ms. Nome 13px 700. Trilho 3px `bg-muted`, enche `bg-primary` (scaleX 420ms ease-out). Feito = botão, sublinha no hover |
+| Progresso celular | `BlockBar size="sm"` 4 blocos de 6px (`*:h-1.5`), gap 4px: feito verde, atual âmbar, resto `muted`. "Etapa N de 4 · Nome" 13px 800. `px-4 pt-3 pb-1.5`. Some no Concluído |
+| Palco | Coluna rolável `overflow-y-auto overscroll-contain`, scrollbar fina, `px-4 pt-2 pb-5 gap-4` (`md` `px-7 pt-2.5 pb-6 gap-[18px]`). Título `h3` 20px 800 `leading-[1.2] tracking-[-0.015em]` (`md` 22px), focável |
+| Rodapé | `min-h-[68px] px-4 pt-2 pb-3 gap-3` (`md` `px-7 pt-2.5 pb-4 gap-4`): **Voltar** `link` 44px à esquerda, erro (`ErrorMark` + 12px, `md` 13px à direita, `text-destructive`), CTA `default` `h-11 px-[22px]` `ml-auto`. Pagando: 6 blocos 12px `bg-verde-700` acendem âmbar → papel (170ms cada) |
+| Lista de ONG | Título + busca (`Input`) parados; só lista rola, com respiro `-mx-2 px-2` pro pixel. Cartões gap 10px, `pixel py-2 pr-3 pl-2`: normal `pixel-thin bg-card hover:bg-background`, escolhido `bg-secondary pixel-ink-verde` (3px), erro anel `ambar-100` 4px (`--pixel-drop`). Miniatura `Avatar` 64px (logo ou 1ª foto; sem imagem, iniciais); nome 15px 800; cidade mono 11px; bio 13px `muted-foreground` em 2 linhas (`line-clamp-2`); rádio 20px `pixel pixel-thin`, quadrado 10px `bg-primary` em `steps(2)` |
+| Cartão que cresce | Celular, ONG escolhida: abre por altura (mola 320ms). Bio sem corte; até 3 fotos `aspect-[3/2]` em grade de 3, gap 4px (sem foto, some); números (`strong` 800 + 12px `muted-foreground`); **Ver perfil** `link` 32px |
+| Painel | `md`+: `aside` 340px `bg-card` na coluna da direita (`-mt-2.5`), corpo `px-7 pt-[22px] pb-2 gap-3` rolável. Mosaico `aspect-[20/9]`, `grid-cols-[2fr_1fr]` × 2 linhas, gap 3px, `pixel bg-tinta`, foto grande nas 2 linhas (1 foto: inteira; 2: lado a lado; nenhuma: some). Nome 18px 800; bio 13px; números. Pé `min-h-[68px] px-7 pt-2.5 pb-4`: **Ver perfil** `link` à esquerda + **Escolher esta ONG** |
+| Campo de valor | Acima: miniatura 64px + "Para **ONG**" (14px, nome 15px 800) + cidade mono 12px. `field` 64px (`h-16 px-4 gap-2.5`): `R$` 18px 800 `text-primary` + input 30px 800 `tracking-[-0.01em]`, placeholder `0,00`. Sugestões R$ 10/25/50/100: `Button variant="link"` `h-7` 14px, `gap-x-5 pt-2.5`. `md`: grade `1.1fr / 1fr` gap 36px, edifício à direita |
+| Segmentado novo/aumentar | `RadioGroup` 2 colunas gap 8px. Opção `h-16 px-2.5 pixel pixel-thin bg-card`, marcada `bg-secondary pixel-ink-verde [--pixel-w:3px]`, desabilitada 45%. Rótulo 14px 700 + sub 12px `muted-foreground` truncado. Abaixo, em `Slot`: `mono-label` + `CityCombobox` (novo) ou `Select` 44px (aumentar, 2+ edifícios) |
+| Confirmação | `md`: grade `1.2fr / 1fr` gap 18px. Caixas `bg-card p-3.5` (`md` `px-[18px] py-4`), gap 12px, sem moldura; cabeça 13px 800 + **Alterar** `link xs` 13px. ONG: `Avatar` 72px (`md` 88px) + nome 17px 800 + cidade mono 12px; aviso `bg-ambar-100 px-3 py-2.5` 13px + `ErrorMark`. Linhas: rótulo 13px `muted-foreground` 92px (`md` 120px) + valor 14px 700. Aceite 12px, links 700 `text-secondary-foreground` sublinhados |
+| Pagamento de teste | Placa `m-[3px] pixel bg-card p-3.5 pb-4` (`md` lado a lado, gap 22px, `p-[18px]`). `SimQr`: moldura `bg-papel-claro p-[9px] pixel`, QR 148px (37 módulos ×4) em `tinta`, selo **QR de teste** `bg-ambar` mono 12px 600 `pixel-thin pixel-ink-tinta` no centro. Passos: quadrado 22px `bg-primary` mono 11px 600 + texto 13px `muted-foreground`, `strong` em tinta |
+| Concluído | Palco inteiro. `BuildingRise` em `bg-verde-100`: celular faixa 176px (`h-44`) no topo, `md` coluna 320px (`w-80`) à esquerda; sprite ×2 (96×128) / ×6 (288×384); chão `bg-verde-200` `border-t-3 border-tinta` 25/37px; placa mono 11px `text-verde-700`. Título 24px 800 `tracking-[-0.02em]` (`md` 28px), "contribuição" sobre barra âmbar que enche em `steps(7)`. Texto 15px `muted-foreground`. Resumo = caixa da confirmação + quadrado 26px `bg-primary` com `PixelCheck`; linhas 13px; nota 12px. Pé: **Fazer outra contribuição** `link` + CTA `h-11` (largura total no celular) |
+| Aviso de saída | Véu `bg-background/85` só sobre o modal. Cartão `max-w-[380px] pixel bevel-edge bg-card p-5 gap-2.5`: título 20px 800 (`md` 22px), texto 15px `muted-foreground`, **Continuar contribuindo** `default` 44px largura total + **Sair mesmo assim** `link` 32px |
 
-Fluxo real: [[html-components#ContributeDialog.tsx]].
+Fluxo e comportamento: [[html-components#ContributeDialog.tsx]].
 
 ## Desvios conscientes
 
@@ -371,7 +387,7 @@ App diverge do arquivo do DS só aqui. Mudar qualquer linha = decisão explícit
 | Resumo de Meus edifícios | contorno pixel + bisel, cantos retos | cantos de 14 px e contorno fino, sem bisel | pedido explícito: card menos quadrado, compacto e afastado da borda no mobile; exceção restrita ao resumo de `MyBuildingsNavigation` |
 | Campo | 18px, ≈ 50px, rótulo a 10px | `h-11` (44px), 16px (14px ≥ `md`), rótulo a 8px | densidade de formulário |
 | Gato no modal de contribuição | `PixelCat` espiando | ausente | `DialogContent` tem `overflow-hidden` e altura máxima; precisa de 45px livres acima |
-| Cartão de ONG | foto, descrição, selo, meta | nome, cidades, edifícios | API sem esses dados |
+| Cartão de ONG | foto, descrição, selo, meta | home: nome, cidades, edifícios | Home usa só `Ong` da cena (`id`, `name`, `profile_image`). Modal de contribuição: fotos, bio e números do perfil público ([[html-components#Dados da ONG]]); sem selo (cadastro não verifica) |
 | Título da home | até 96px | até 72px | divide linha com foto; "contribuição" não cabe |
 | Escuro com pegadas | pegada `#36452F` sobre `#2E3A2B` (fundo do 6.7) | sem padrão | escuro só no `/dale` |
 | Skeleton | — | `animate-pulse` em `bg-muted` (`/dale`) | placeholder de layout; não é spinner |
@@ -382,8 +398,24 @@ App diverge do arquivo do DS só aqui. Mudar qualquer linha = decisão explícit
 | Aviso de pré-lançamento na cena | placa de papel sólido, sem `white`/blur | texto `papel` sem placa nem desfoque, rodapé | pedido explícito: aviso mínimo, sem borda nem fundo; exceção restrita a [[html-components#Aviso de pré-lançamento (CitySceneEditor.tsx)]] |
 | Painel de personalização | modal com bisel 6px | sem bisel embaixo (`bevel-w-0`) | design `PersonalizarPredio`: base escura (barra em anel + Concluir) é o pé do painel; bisel virava faixa clara sob ela. Restrito a [[html-components#BuildingManageDialog.tsx]] |
 | Imagem enviada pelo usuário | WebP, mín. 1200px | JPEG; edifício 800px, perfil 400px (`resizeImage`) | backend do perfil só aceita JPEG/PNG; Safari não gera WebP em `canvas`; JSON limitado a 1 MB |
+| Breakpoint do modal de contribuição | design `DoacaoSimulacao`: 700px (container query) | `md` (768px) | breakpoint padrão do Tailwind no app; sem valor solto |
+| Valor da contribuição | design: só reais inteiros | máscara de centavos (`formatMoneyInput`), "0,00", teto 99.999,99 | inteiro virava R$ 2.500 ao digitar "25,00"; mesma máscara do resto do app |
+| Progresso no Concluído | design: progresso segue na tela ("Doação concluída") | progresso some; Concluído ocupa palco inteiro | etapas acabaram; arte e resumo ganham altura |
+| Fundo do QR | design: `#FFFFFF` | `papel-claro` (`QrReveal`) | `white` proibido; QR raster da main iguala ao papel com `mix-blend-multiply` |
+| Modal de contribuição | design: sombra dura 10px em `rgba` + scrim `rgba(22,32,20,.52)` | `DialogContent` do DS: bisel 6px + overlay `bg-tinta/72` | mesmo modal de todo o app; sombra e cor solta proibidas |
+| Copy do modal de contribuição | design: "doação" ("Fazer uma doação", "Sair da doação?") | "contribuição" | regra de [[#Copy]] |
+| Cidade do edifício | design: input de texto livre, placeholder como rótulo | `CityCombobox` + `mono-label` visível acima | contribuição precisa de `cityId` do catálogo; rótulo acima = DS (Rótulo) |
+| Fotos do cartão de ONG aberto (celular) | design ≈ 4:3 | `aspect-[3/2]` | 4:3 fora das cinco proporções (5.2) |
+| Mosaico do painel da ONG | design 16:10; DS só cinco proporções | `aspect-[20/9]`, grade `2fr 1fr` × 2 | cada foto sai ≈ 3:2 (16:10 cortava em ≈ 1:1) |
+| Erro de campo no modal de contribuição | design: 13px tinta | 14px 700 `text-destructive` + `ErrorMark` | linha de erro do DS |
+| Botões do modal de contribuição | DS: `default` 40px, `lg` 48px; design: CTA 44px, outros 50px | `h-11` (44px) em todos | alvo de toque 44px; cabe no rodapé de 68px |
+| Prefixo `R$` do valor | mono em bloco `bg-secondary` | Manrope 18px extrabold `text-primary`, sem bloco | design `DoacaoSimulacao`/`DoacaoReal`: campo grande único |
+| Sugestões de valor no modal | "Valor rápido": botões com bisel, ativo verde | `Button` `link` lado a lado, sem estado ativo | design: sugestão só preenche o campo; campo é a escolha |
+| Botão **Doar** no perfil da ONG | [[#Copy]]: nunca "Doar" | **Doar** em [[html-components#OngProfileDialog.tsx]] | decisão do dono, restrita a esse botão |
+| Capa do perfil da ONG | cinco proporções, `Photo` com moldura | `<img>` 3:1 sangrando no topo, régua tinta 3px embaixo, espera `bg-muted` | design `PerfilONG`: capa baixa deixa logo, nome e **Doar** à vista; mesmo padrão da imagem do card do edifício |
+| Modal do perfil da ONG | design `PerfilONG`: só borda 3px + véu `rgba`, botão sem sombra, breakpoint 700px | `DialogContent` do DS (bisel 6px, overlay `bg-tinta/72`), `Button` default com sombra dura, `md` (768px) | mesmo modal e botão de todo o app; igual ao modal de contribuição |
 
-**Hex permitido** (exceção ao "tokens only"): logo de terceiros na cor oficial (Google em `AuthDialog`; WhatsApp, Facebook, LinkedIn em `ShareDialog` — X usa tinta), pelagem dos mascotes, valores de cor da cena 3D nos painéis de controle (dado do material, não estilo), arte da cidade no aviso de pré-lançamento (fachadas da cena + silhuetas do fundo). Logo oficial = PNG/WebP em `public/` (`logo.webp`, `logo-branca.webp`, `favicon-32.png`); admin usa via `CidoeLogo`.
+**Hex permitido** (exceção ao "tokens only"): logo de terceiros na cor oficial (Google em `AuthDialog`; WhatsApp, Facebook, LinkedIn em `ShareDialog` — X usa tinta), pelagem dos mascotes, valores de cor da cena 3D nos painéis de controle (dado do material, não estilo), arte da cidade no aviso de pré-lançamento (fachadas da cena + silhuetas do fundo), edifício do "Concluído" no modal de contribuição (`BuildingRise`: mesmas fachadas da cena). Logo oficial = PNG/WebP em `public/` (`logo.webp`, `logo-branca.webp`, `favicon-32.png`); admin usa via `CidoeLogo`.
 
 **Fora do app:** templates de redes sociais (seção 08 do DS: 1080×1920, 1080×1080, 1920×1080, zonas seguras) vivem só no arquivo HTML.
 

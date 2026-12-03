@@ -28,7 +28,7 @@ O runtime:
 - Chama os [[scene-builders|builders]]
 - Chama os [[scene-managers|managers]]
 - Roda o loop de animação
-- Escuta eventos de `resize`
+- `ResizeObserver` no `mount` (não `window.resize`): altura vem de `--viewport-height`, atualizada no `visualViewport.resize`, que dispara **depois** do `window.resize`. Ouvindo janela, canvas ficava com altura anterior ao crescer → faixa de papel embaixo. Check: `node scripts/check-scene-resize.mjs`
 - Faz `dispose` completo no final
 
 ## Fluxo Interno
@@ -315,7 +315,7 @@ dispose()
   ├── removeEventListener('pointerdown')   ← clique (detecção de drag)
   ├── removeEventListener('pointerup')     ← clique (raycast)
   ├── cancelAnimationFrame
-  ├── removeEventListener('resize')
+  ├── resizeObserver.disconnect()
   ├── controls.removeEventListener("change") + controls.dispose()
   ├── donationManager.dispose()            ← inclui acessórios de topo, signs, focus mesh
   ├── focusRenderer.dispose()              ← target HDR, quad e material

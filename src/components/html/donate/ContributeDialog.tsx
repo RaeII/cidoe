@@ -1,228 +1,40 @@
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowRight, Search } from "lucide-react";
+/**
+ * Modal de contribuição (design DoacaoSimulacao): ONG → Valor → Confirmação → Pagamento → Concluído.
+ *
+ * Estrutura para o porte (main = Pix real):
+ * - `useContribution`: estado do fluxo, validação e navegação. Pagamento = `pay()` (beta: `simulateContribution`).
+ * - Etapas: `OngStep`, `ValueStep`, `ConfirmStep`, `PayStep`, `DoneStep`. Main troca `PayStep`, `pay()`,
+ *   o rótulo do CTA da confirmação/pagamento e os textos de teste do `DoneStep`.
+ */
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { animate, motion, stagger, steps, useReducedMotion } from "motion/react";
 import { RadioGroup } from "radix-ui";
 import type { Contribution } from "@/api/contributionApi";
-import { simulateContribution } from "@/lib/prelaunchCity";
 import type { Ong } from "@/api/donationApi";
 import type { City } from "@/api/location/location.types";
+import { fetchOngs, type PublicOng } from "@/api/ongApi";
 import type { MyDonation } from "@/components/GameMenu";
+import { OngProfileDialog } from "@/components/html/OngProfileDialog";
 import { CityCombobox } from "@/components/ProfileDetailsFields";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { BlockBar } from "@/components/ui/block-bar";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogKicker,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { BlockLoader, ErrorMark, PixelBuilding, PixelCheck, PixelChevronDown, PixelHeart } from "@/components/ui/pixel-icon";
+import { ErrorMark, PixelBuilding, PixelCheck, PixelClose } from "@/components/ui/pixel-icon";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAuth } from "@/hooks/useAuth";
 import { formatCity, normalizeSearch } from "@/lib/citySearch";
+import { PRIVACY_PATH, TERMS_PATH } from "@/lib/legal";
+import { ongProfile, type OngProfile } from "@/lib/ongProfile";
+import { simulateContribution } from "@/lib/prelaunchCity";
 import { formatMoneyInput, normalizeMoneyInput } from "@/lib/moneyInput";
 import { formatBRL, parseMoney } from "@/lib/unlock";
-import { cn } from "@/lib/utils";
-import { SimulationNotice } from "./SimulationNotice";
+import { cn, initials } from "@/lib/utils";
+import { BuildingRise, SimQr } from "./DonationArt";
 
-const PRESETS = [10, 25, 50, 100];
-// Padrão baixo aumenta a taxa de conclusão (Goswami & Urminsky, 2016).
-const DEFAULT_AMOUNT = "25,00";
-// Mesmos limites básicos na simulação local.
-const MIN_VALUE = 5;
-const MAX_BUILDINGS = 3;
-const STEPS = ["Simulação", "Pagamento", "Confirmação"];
-const STEP_INDEX = { form: 0, pay: 1, done: 2 } as const;
-
-const labelClass = "mb-2 block mono-label text-foreground";
-// Valor rápido (DS): papel com bisel; ativo = bloco verde.
-const chipClass =
-  "min-h-11 pixel pixel-thin bevel-edge bg-card px-2 pb-1 text-sm font-semibold transition-colors data-[state=unchecked]:hover:bg-accent data-[state=checked]:bevel-verde-700 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground";
-// Opção em card (DS): selecionada = verde-100 + moldura verde.
-const radioCardClass =
-  "flex min-h-14 items-center gap-3 pixel pixel-thin bg-card px-4 text-left text-sm font-semibold transition-colors data-[state=unchecked]:enabled:hover:bg-accent data-[state=checked]:pixel-ink-verde data-[state=checked]:bg-secondary disabled:cursor-not-allowed disabled:opacity-50";
-const selectClass = "w-full data-[size=default]:h-11";
-/** Erro do DS: "!" + frase em âmbar escuro, sem vermelho. */
-/** Radio do DS: quadrado com quadrado interno verde quando marcado. */
-const radioMark = (
-  <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center pixel pixel-thin bg-card">
-    <RadioGroup.Indicator className="size-2 bg-primary" />
-  </span>
-);
-const scrollClass = "px-5 py-5 sm:px-8 sm:py-6 lg:px-10";
-const footerClass = "shrink-0 border-t bg-background px-5 py-4 sm:px-8 lg:px-10";
-
-/** Fechar o modal mantém apenas a simulação em memória. */
-type Flow =
-  | { step: "form" }
-  | { step: "pay"; userId: number; contribution: Contribution; city: City | null }
-  | { step: "done"; userId: number; contribution: Contribution; donationId: number };
-
-function Stepper({ current }: { current: number }) {
-  const compact = current === STEP_INDEX.done;
-  return (
-    <ol aria-label="Etapas da contribuição" className={cn("grid grid-cols-3 gap-3 border-b pb-6 sm:gap-6", compact && "gap-2 pb-3 sm:gap-4")}>
-      {STEPS.map((label, index) => (
-        <li
-          key={label}
-          aria-current={index === current ? "step" : undefined}
-          className={cn("flex flex-col items-start gap-2 text-[11px] sm:flex-row sm:items-center sm:text-sm", compact && "gap-1 sm:gap-2 sm:text-xs", index === current ? "font-semibold text-foreground" : "text-muted-foreground")}
-        >
-          <span aria-hidden="true" className={cn("grid size-7 shrink-0 place-items-center font-mono text-xs sm:size-8", compact && "size-5 text-[11px] sm:size-6", index <= current ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground")}>
-            {index < current ? <PixelCheck className={compact ? "size-2.5" : "size-3"} /> : index + 1}
-          </span>
-          <span>{label}</span>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** Mesmo padrão ARIA da busca de cidade; seleção sempre aponta para uma ONG do catálogo. */
-function OngCombobox({ id, ongs, value, onChange }: {
-  id: string;
-  ongs: readonly Ong[];
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const listId = useId();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<HTMLUListElement>(null);
-  const [query, setQuery] = useState<string | null>(null);
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
-  const selected = ongs.find((ong) => String(ong.id) === value);
-  const normalizedQuery = normalizeSearch(query ?? "");
-  const results = ongs.filter((ong) => normalizeSearch(ong.name).includes(normalizedQuery));
-  const expanded = open && results.length > 0;
-  const activeIndex = Math.min(active, results.length - 1);
-
-  useEffect(() => {
-    if (!open) return;
-    const closeList = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape" || event.target !== inputRef.current) return;
-      event.preventDefault();
-      setOpen(false);
-      setQuery(null);
-    };
-    window.addEventListener("keydown", closeList, true);
-    return () => window.removeEventListener("keydown", closeList, true);
-  }, [open]);
-
-  useEffect(() => {
-    const list = listRef.current;
-    const option = list?.children[activeIndex] as HTMLElement | undefined;
-    if (!expanded || !list || !option) return;
-    // Rola só as sugestões; mover os ancestrais pode esconder o input acima da lista.
-    if (option.offsetTop < list.scrollTop) list.scrollTop = option.offsetTop;
-    else if (option.offsetTop + option.offsetHeight > list.scrollTop + list.clientHeight) {
-      list.scrollTop = option.offsetTop + option.offsetHeight - list.clientHeight;
-    }
-  }, [expanded, activeIndex, normalizedQuery]);
-
-  function pick(ong: Ong) {
-    onChange(String(ong.id));
-    setQuery(null);
-    setOpen(false);
-  }
-
-  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && results.length) {
-      event.preventDefault();
-      setOpen(true);
-      if (expanded) setActive((activeIndex + (event.key === "ArrowDown" ? 1 : -1) + results.length) % results.length);
-    } else if (event.key === "Enter" && open) {
-      event.preventDefault();
-      if (expanded) pick(results[activeIndex]);
-    }
-  }
-
-  return (
-    <div className="relative">
-      <Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-      <Input
-        ref={inputRef}
-        id={id}
-        role="combobox"
-        aria-required="true"
-        aria-expanded={expanded}
-        aria-controls={listId}
-        aria-autocomplete="list"
-        aria-activedescendant={expanded ? `${listId}-${activeIndex}` : undefined}
-        autoComplete="off"
-        spellCheck={false}
-        disabled={!ongs.length}
-        placeholder={ongs.length ? "Busque ou escolha uma ONG" : "Nenhuma ONG disponível"}
-        className="pl-10 pr-10"
-        value={query ?? selected?.name ?? ""}
-        onFocus={(event) => {
-          event.target.select();
-          setActive(Math.max(0, ongs.findIndex((ong) => String(ong.id) === value)));
-          setOpen(true);
-        }}
-        onChange={(event) => {
-          setQuery(event.target.value);
-          setActive(0);
-          setOpen(true);
-        }}
-        onBlur={() => {
-          if (query?.trim()) {
-            const exact = results.filter((ong) => normalizeSearch(ong.name) === normalizeSearch(query));
-            const match = results.length === 1 ? results[0] : exact.length === 1 ? exact[0] : null;
-            if (match) onChange(String(match.id));
-          }
-          setQuery(null);
-          setOpen(false);
-        }}
-        onKeyDown={handleKeyDown}
-      />
-      <PixelChevronDown className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-foreground" />
-      <ul
-        ref={listRef}
-        id={listId}
-        role="listbox"
-        aria-label="ONGs"
-        hidden={!expanded}
-        className="absolute inset-x-0 top-full z-20 mt-2 max-h-[min(15rem,calc(var(--viewport-height,100dvh)-6rem))] overflow-y-auto pixel bg-popover p-1 text-popover-foreground"
-      >
-        {results.map((ong, index) => (
-          <li
-            key={ong.id}
-            id={`${listId}-${index}`}
-            role="option"
-            aria-selected={index === activeIndex}
-            className="menu-cursor flex min-h-11 cursor-pointer items-center justify-between gap-3 py-2.5 pr-3 pl-6 text-sm aria-selected:bg-accent"
-            onMouseDown={(event) => event.preventDefault()}
-            onMouseMove={() => setActive(index)}
-            onClick={() => pick(ong)}
-          >
-            <span className="min-w-0 break-words">{ong.name}</span>
-            {String(ong.id) === value && <PixelCheck className="size-3 text-primary" />}
-          </li>
-        ))}
-      </ul>
-      {open && !results.length && (
-        <p role="status" className="absolute inset-x-0 top-full z-20 mt-2 pixel bg-popover px-4 py-3 text-sm text-muted-foreground">
-          Nenhuma ONG encontrada.
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** Simulação → confirmação local; sem cobrança real. */
-export function ContributeDialog({
-  open,
-  onOpenChange,
-  ongs,
-  buildings,
-  onRequestLogin,
-  onPaid,
-  onViewBuilding,
-  hideTrigger,
-}: {
+type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   ongs: readonly Ong[];
@@ -232,96 +44,316 @@ export function ContributeDialog({
   /** Simulação salva no navegador: o edifício entra ou cresce na cidade local. */
   onPaid: (contribution: Contribution, donationId: number) => void;
   onViewBuilding: (donationId: number) => void;
+  /** Botão do fim que chama `onViewBuilding` ("Montar telão" quando veio da recompensa do time). */
+  viewLabel?: string;
   /** Esconde o botão "Simular contribuição" (edifício de outra pessoa em foco ou desligado no painel). */
   hideTrigger?: boolean;
-}) {
+  /** Abrir já com esta ONG, direto no Valor (contribuir pelo perfil da ONG). Fora de `ongs` → ignora. */
+  initialOngId?: number | null;
+};
+
+type Step = "ong" | "valor" | "conf" | "pay" | "ok";
+type Kind = "new" | "grow";
+type Done = { donationId: number; ongName: string; value: number; at: string; grew: boolean; building: string; sign: string };
+type Draft = {
+  step: Step;
+  ongId: number | null;
+  q: string;
+  /** Só dígitos: reais inteiros, até 5. */
+  amount: string;
+  kind: Kind | null;
+  buildingId: string;
+  /** undefined = não tocado: cidade do perfil. */
+  city: City | null | undefined;
+  /** Conta que fez as escolhas: outra conta (ou sair) recomeça do zero; visitante que entra segue. */
+  owner?: number;
+  done?: Done;
+};
+type Errors = { ong?: boolean; amount?: string; kind?: boolean; city?: boolean; building?: boolean; pay?: string };
+
+const FRESH: Draft = { step: "ong", ongId: null, q: "", amount: "", kind: null, buildingId: "", city: undefined, owner: undefined, done: undefined };
+const STEPS = ["ong", "valor", "conf", "pay"] as const;
+const LABELS = ["ONG", "Valor", "Confirmação", "Pagamento"];
+const PRESETS = [10, 25, 50, 100];
+// Mesmos limites básicos na simulação local.
+const MIN_VALUE = 5;
+const MAX_BUILDINGS = 3;
+
+const OUT = [0.22, 1, 0.36, 1] as const;
+const spring = (visualDuration: number) => ({ type: "spring" as const, visualDuration, bounce: 0 });
+const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const headClass = "text-xl leading-[1.2] font-extrabold tracking-[-0.015em] text-balance outline-none md:text-[22px]";
+const boxClass = "flex flex-col gap-3 bg-card p-3.5 md:px-[18px] md:py-4";
+const scrollClass = "flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain px-4 pt-2 pb-5 [scrollbar-width:thin] md:gap-[18px] md:px-7 md:pt-2.5 md:pb-6";
+const segClass =
+  "mx-0.5 my-[3px] flex h-16 min-w-0 flex-col items-center justify-center gap-[3px] px-2.5 text-center pixel pixel-thin bg-card transition-colors enabled:hover:bg-background data-[state=checked]:bg-secondary data-[state=checked]:pixel-ink-verde data-[state=checked]:[--pixel-w:3px] disabled:cursor-not-allowed disabled:opacity-45";
+const linkClass = "font-bold text-secondary-foreground underline underline-offset-2";
+
+const describe = (b: MyDonation) => [b.place, formatBRL(b.value)].filter(Boolean).join(" · ");
+/** Valor da contribuição com centavos (R$ 25,00), como no campo. */
+const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+function nowLabel() {
+  const d = new Date();
+  return `${d.toLocaleDateString("pt-BR")} às ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+function shake(el: Element | null | undefined) {
+  if (el && !reduced()) animate(el, { x: [0, -7, 7, -5, 5, -2, 0] }, { duration: 0.38, ease: "linear" });
+}
+
+/** Itens `[data-in]` visíveis entram em cascata. */
+function staggerIn(root: Element, startDelay: number) {
+  const items = Array.from(root.querySelectorAll<HTMLElement>("[data-in]")).filter((el) => el.offsetParent !== null);
+  if (!items.length) return;
+  items.forEach((el) => (el.style.opacity = "0"));
+  animate(items, { opacity: [0, 1], y: [8, 0] }, { duration: 0.32, ease: OUT, delay: stagger(0.055, { startDelay }) });
+}
+
+/** Mantém o cartão aberto inteiro à vista, rolando só a lista. */
+function keepVisible(card: HTMLElement | null) {
+  const box = card?.closest<HTMLElement>("[data-listbox]");
+  if (!card || !box) return;
+  const top = card.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+  const bottom = top + card.offsetHeight;
+  if (bottom + 6 > box.scrollTop + box.clientHeight) box.scrollTop = Math.min(top - 6, bottom + 6 - box.clientHeight);
+  else if (top - 6 < box.scrollTop) box.scrollTop = top - 6;
+}
+
+// ── Estado do fluxo ─────────────────────────────────────────────────────────
+
+function useContribution({ open, ongs, buildings, onOpenChange, onRequestLogin, onPaid, initialOngId }: Props) {
   const { user, isLoading } = useAuth();
   const userId = user?.id;
-  const ongFieldId = useId();
-  const cityFieldId = useId();
-  const amountId = useId();
-  const amountErrorId = useId();
-  const amountHintId = useId();
-  const titleRef = useRef<HTMLHeadingElement>(null);
+  const uid = useId();
+  const [saved, setSaved] = useState<Draft>(FRESH);
+  const [errors, setErrors] = useState<Errors>({});
+  const [paying, setPaying] = useState(false);
+  const [asking, setAsking] = useState(false);
+  // Peças do palco por id (`${uid}-head` etc.): refs dentro de `f` travariam a regra de refs no render.
+  const byId = (name: string) => document.getElementById(`${uid}-${name}`);
+  const focusHead = () => byId("head")?.focus({ preventScroll: true });
+  const moving = useRef(false);
+  const entering = useRef<{ dir: number; whole: boolean } | null>(null);
 
-  const [grow, setGrow] = useState(false);
-  const [buildingId, setBuildingId] = useState("");
-  const [ongId, setOngId] = useState("");
-  /** undefined = campo não tocado: mostra a cidade do perfil. */
-  const [city, setCity] = useState<City | null | undefined>(undefined);
-  const [amount, setAmount] = useState(DEFAULT_AMOUNT);
-  const [amountBlurred, setAmountBlurred] = useState(false);
-  const [flow, setFlow] = useState<Flow>({ step: "form" });
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const stale = (d: Draft) => d.owner !== undefined && d.owner !== userId;
+  const draft = stale(saved) ? FRESH : saved;
+  const patch = (p: Partial<Draft>) => setSaved((d) => ({ ...(stale(d) ? FRESH : d), owner: userId, ...p }));
+  const fix = (p: Errors) => setErrors((e) => ({ ...e, ...p }));
 
-  // Troca de conta não reaproveita a simulação anterior.
-  const active = flow.step === "form" || flow.userId !== userId ? null : flow;
-  const step = active?.step ?? "form";
+  // Abriu com `initialOngId` da lista: ONG escolhida, direto no Valor.
+  const [wasOpen, setWasOpen] = useState(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open && initialOngId != null && ongs.some((o) => o.id === initialOngId)) patch({ ongId: initialOngId, step: "valor" });
+  }
 
-  // Troca de etapa leva o foco ao título; a 1ª abertura fica com o autofocus do Radix.
-  const lastStep = useRef(step);
+  // Perfil público (cidade, bio, fotos, números): busca ao abrir; falhou → só nome e logo, tenta de novo ao reabrir.
+  const [details, setDetails] = useState<ReadonlyMap<number, PublicOng>>();
   useEffect(() => {
-    if (lastStep.current === step) return;
-    lastStep.current = step;
-    if (open) titleRef.current?.focus();
-  }, [step, open]);
+    if (!open || details) return;
+    const controller = new AbortController();
+    fetchOngs(controller.signal).then((list) => setDetails(new Map(list.map((o) => [o.id, o]))), () => {});
+    return () => controller.abort();
+  }, [open, details]);
 
-  const value = parseMoney(amount);
-  const atBuildingLimit = buildings.length >= MAX_BUILDINGS;
-  const growing = (grow || atBuildingLimit) && buildings.length > 0;
-  const pickedBuilding = buildingId || (buildings.length === 1 ? String(buildings[0].id) : "");
-  const pickedOng = ongId || (ongs.length === 1 ? String(ongs[0].id) : "");
-  const pickedCity = city === undefined ? (user?.city ?? null) : city;
-  const selectedBuilding = buildings.find((building) => String(building.id) === pickedBuilding);
-  const selectedOng = ongs.find((ong) => String(ong.id) === pickedOng);
-  const destinationName = selectedOng?.name;
-  const destinationPlace = growing ? selectedBuilding?.place : pickedCity ? formatCity(pickedCity) : undefined;
-  const amountError = amountBlurred && (value === null || value < MIN_VALUE)
-    ? `Mínimo de ${formatBRL(MIN_VALUE)}.`
-    : null;
-
+  const profiles = useMemo(() => ongs.map((o) => ongProfile(o, details?.get(o.id))), [ongs, details]);
+  const ong = profiles.find((o) => o.id === draft.ongId);
+  const step: Step = ong || draft.step === "ok" ? draft.step : "ong";
+  const value = parseMoney(draft.amount) ?? 0;
+  const atLimit = buildings.length >= MAX_BUILDINGS;
+  const kind: Kind | null = !buildings.length ? "new" : atLimit ? "grow" : draft.kind;
+  const building = kind !== "grow" ? undefined
+    : buildings.length === 1 ? buildings[0] : buildings.find((b) => String(b.id) === draft.buildingId);
+  const city = draft.city === undefined ? (user?.city ?? null) : draft.city;
+  const buildingLine = kind === "grow"
+    ? `Aumentar edifício${building?.place ? ` em ${building.place}` : ""}`
+    : `Novo edifício em ${city ? formatCity(city) : "…"}`;
   let contribution: Contribution | null = null;
-  if (value !== null && value >= MIN_VALUE && selectedOng) {
-    if (growing) {
-      if (selectedBuilding) contribution = { donationId: selectedBuilding.id, ongId: selectedOng.id, value };
-    } else if (pickedCity) {
-      contribution = { donationId: null, ongId: selectedOng.id, cityId: pickedCity.id, value };
+  if (ong && value >= MIN_VALUE) {
+    if (kind === "grow" && building) contribution = { donationId: building.id, ongId: ong.id, value };
+    if (kind === "new" && city) contribution = { donationId: null, ongId: ong.id, cityId: city.id, value };
+  }
+
+  /** Troca de etapa: a tela atual sai (±16px), a nova entra; Concluído troca o palco inteiro. */
+  function go(to: Step, dir: 1 | -1, p?: Partial<Draft>) {
+    if (moving.current) return;
+    const whole = to === "ok" || step === "ok";
+    const el = byId(whole ? "stage" : "view");
+    const apply = () => {
+      moving.current = false;
+      entering.current = { dir, whole };
+      setErrors({});
+      setPaying(false);
+      patch({ ...p, step: to });
+    };
+    if (!el || reduced()) return apply();
+    moving.current = true;
+    animate(el, whole ? { opacity: 0 } : { opacity: 0, x: -16 * dir }, { duration: 0.14, ease: [0.4, 0, 1, 1] }).then(apply, apply);
+  }
+
+  // Etapa nova: foco no título, entrada com deslize e cascata.
+  useLayoutEffect(() => {
+    const e = entering.current;
+    entering.current = null;
+    if (!e) return;
+    document.getElementById(`${uid}-head`)?.focus({ preventScroll: true });
+    const el = document.getElementById(`${uid}-${e.whole ? "stage" : "view"}`);
+    if (!el || reduced()) return;
+    animate(el, e.whole ? { opacity: [0, 1] } : { opacity: [0, 1], x: [16 * e.dir, 0] }, spring(0.34));
+    staggerIn(el, 0.03);
+    const mark = el.querySelector<HTMLElement>("[data-mark]");
+    if (mark) {
+      mark.style.transform = "scaleX(0)";
+      animate(mark, { scaleX: [0, 1] }, { duration: 0.32, ease: steps(7), delay: 0.4 });
     }
+  }, [step, uid]);
+
+  /** Valor e edifício: marca todos os erros, foca e sacode o primeiro. */
+  function checkValue() {
+    const e: Errors = {
+      amount: !draft.amount ? "Digite o valor da contribuição." : value < MIN_VALUE ? `Mínimo de R$ ${MIN_VALUE},00.` : undefined,
+      kind: !kind || undefined,
+      city: (kind === "new" && !city) || undefined,
+      building: (kind === "grow" && !building) || undefined,
+    };
+    const bad = (["amount", "kind", "city", "building"] as const).find((key) => e[key]);
+    if (!bad) return true;
+    setErrors(e);
+    const target = byId(bad);
+    target?.focus();
+    shake(target?.closest("[data-shake]") ?? target);
+    return false;
   }
 
-  function handleSubmit(event: FormEvent) {
-    event.preventDefault();
-    if (!contribution) return;
-    if (!user) return onRequestLogin();
-    setError(null);
-    setFlow({ step: "pay", userId: user.id, contribution, city: pickedCity });
+  // ── Pagamento (beta: simulação local). Main: troca por cobrança Pix + confirmação.
+  function pay() {
+    if (paying || !user || !contribution || !ong) return;
+    const owner = user.id;
+    const paid = contribution;
+    const done = {
+      ongName: ong.name,
+      value,
+      grew: paid.donationId !== null,
+      building: buildingLine,
+      sign: kind === "new" ? (city ? formatCity(city) : "") : (building?.place ?? ""),
+    };
+    setErrors({});
+    setPaying(true);
+    // ponytail: espera só cosmética (blocos enchendo); a simulação é síncrona.
+    window.setTimeout(() => {
+      try {
+        const donationId = simulateContribution(owner, paid, city);
+        onPaid(paid, donationId);
+        go("ok", 1, { done: { ...done, donationId, at: nowLabel() } });
+      } catch (error) {
+        setPaying(false);
+        setErrors({ pay: error instanceof Error ? error.message : "Não foi possível salvar neste navegador." });
+      }
+    }, reduced() ? 300 : 1300);
   }
 
-  function confirmSimulation() {
-    if (creating || active?.step !== "pay" || !user) return;
-    setCreating(true);
-    setError(null);
-    try {
-      const donationId = simulateContribution(user.id, active.contribution, active.city);
-      onPaid(active.contribution, donationId);
-      setFlow({ step: "done", userId: user.id, contribution: active.contribution, donationId });
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Não foi possível salvar neste navegador.");
-    } finally {
-      setCreating(false);
-    }
+  function next() {
+    if (step === "ong") {
+      if (ong) go("valor", 1);
+      else {
+        setErrors({ ong: true });
+        shake(byId("list"));
+      }
+    } else if (step === "valor") {
+      if (checkValue()) go("conf", 1);
+    } else if (step === "conf") {
+      if (!user) onRequestLogin();
+      // Conta trocada no meio (ex.: limite de edifícios): volta ao valor.
+      else if (!contribution) go("valor", -1);
+      else go("pay", 1);
+    } else pay();
   }
 
-  function handleOpenChange(next: boolean) {
-    if (!next && active?.step === "done") setFlow({ step: "form" });
-    onOpenChange(next);
+  function close() {
+    setAsking(false);
+    onOpenChange(false);
   }
 
-  const doneGrew = active?.step === "done" && active.contribution.donationId !== null;
+  function stay() {
+    const done = () => {
+      flushSync(() => setAsking(false));
+      focusHead();
+    };
+    const el = byId("ask");
+    if (!el || reduced()) return done();
+    animate(el, { opacity: 0 }, { duration: 0.16, ease: "easeIn" }).then(done, done);
+  }
+
+  /** X, Esc e clique fora: no meio do fluxo pergunta antes; as escolhas ficam guardadas. */
+  function requestClose() {
+    if (paying) return;
+    if (asking) return stay();
+    if (step !== "ok" && (draft.ongId !== null || step !== "ong")) return setAsking(true);
+    close();
+  }
+
+  return {
+    open, uid, user, isLoading, draft, patch, errors, fix, paying, asking, step, details, profiles, ong, value,
+    buildings, atLimit, kind, city, buildingLine, focusHead, go, next, stay, close, requestClose,
+    back: () => go(step === "pay" ? "conf" : step === "conf" ? "valor" : "ong", -1),
+    reset: () => setSaved(FRESH),
+    again: () => go("ong", -1, FRESH),
+    pickOng: (id: number) => {
+      patch({ ongId: id });
+      fix({ ong: undefined });
+    },
+    // Máscara de centavos do repo: "25,00" digitado vira R$ 25,00, nunca R$ 2.500. Teto 99.999,99.
+    setAmount: (raw: string, paste = false) => {
+      const next = paste ? normalizeMoneyInput(raw) : formatMoneyInput(raw);
+      if (next === null || next.replace(/\D/g, "").length > 7) return;
+      patch({ amount: parseMoney(next) ? next : "" });
+      fix({ amount: undefined });
+    },
+    // Sugestão só preenche o campo; o valor pisca para mostrar a troca.
+    setPreset: (preset: number) => {
+      patch({ amount: `${preset},00` });
+      fix({ amount: undefined });
+      const input = byId("amount");
+      if (input && !reduced()) animate(input, { opacity: [0.2, 1], y: [5, 0] }, { duration: 0.26, ease: OUT });
+    },
+    setKind: (next: Kind) => {
+      patch({ kind: next });
+      fix({ kind: undefined, city: undefined, building: undefined });
+    },
+  };
+}
+
+type F = ReturnType<typeof useContribution>;
+
+// ── Modal ───────────────────────────────────────────────────────────────────
+
+export function ContributeDialog(props: Props) {
+  const { viewLabel = "Ver meu edifício", hideTrigger, onViewBuilding } = props;
+  const f = useContribution(props);
+  const { step, uid } = f;
+  const [profileId, setProfileId] = useState<number | null>(null);
+
+  // Entrada do modal: sobe e cresce um pouco; conteúdo em cascata.
+  const intro = useCallback((el: HTMLDivElement | null) => {
+    if (!el || reduced()) return;
+    el.style.opacity = "0";
+    animate(el, { opacity: [0, 1], y: [18, 0], scale: [0.98, 1] }, spring(0.42));
+    staggerIn(el, 0.16);
+  }, []);
+
+  // Pergunta de saída: véu aparece, cartão sobe.
+  const askIn = useCallback((el: HTMLDivElement | null) => {
+    if (!el || reduced()) return;
+    animate(el, { opacity: [0, 1] }, { duration: 0.2, ease: "easeOut" });
+    animate(el.firstElementChild!, { opacity: [0, 1], y: [10, 0], scale: [0.97, 1] }, spring(0.32));
+  }, []);
+
+  const footError = step === "ong" ? f.errors.ong && "Escolha uma ONG para continuar." : step === "pay" ? f.errors.pay : undefined;
+  const cta = step === "conf" ? (f.user ? "Ir para o pagamento" : "Entrar para continuar") : step === "pay" ? "Simular pagamento" : "Continuar";
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={f.open} onOpenChange={(next) => (next ? props.onOpenChange(true) : f.requestClose())}>
       {!hideTrigger && <DialogTrigger asChild>
         {/* Centrado sem translate: o `press` do botão usa a propriedade translate. Mobile: à esquerda, livra o chevron (right-20). */}
         <Button type="button" size="lg" className="absolute bottom-7 left-4 right-20 z-30 max-sm:text-sm max-sm:has-[>svg]:px-3 sm:inset-x-0 sm:mx-auto sm:w-fit">
@@ -329,235 +361,645 @@ export function ContributeDialog({
           Simular contribuição
         </Button>
       </DialogTrigger>}
-      {/* text-foreground: o body da cena pinta texto branco, que sumiria no tema claro. */}
+      {/* text-foreground: o body da cena pinta texto branco. Tamanho fixo: troca de etapa não mexe no modal.
+          animate-none: entrada é do `intro` (motion); movimento reduzido mantém o fade padrão. */}
       <DialogContent
-        className="block max-h-[calc(var(--viewport-height,100dvh)-1rem)] w-[calc(100%-1rem)] max-w-[calc(100%-1rem)] gap-0 overflow-y-auto overscroll-contain p-0 pb-1.5 text-foreground sm:max-h-[calc(var(--viewport-height,100dvh)-3rem)] sm:w-[calc(100%-3rem)] sm:max-w-3xl lg:max-w-4xl"
+        ref={intro}
+        aria-describedby={undefined}
         showCloseButton={false}
+        className="flex h-[min(760px,calc(var(--viewport-height,100dvh)-56px))] w-[calc(100%-24px)] max-w-[420px] flex-col gap-0 overflow-hidden p-0 pb-1.5 text-foreground motion-safe:data-[state=open]:animate-none! sm:max-w-[420px] md:h-[min(640px,calc(var(--viewport-height,100dvh)-80px))] md:w-[920px] md:max-w-[calc(100%-80px)]"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
-          titleRef.current?.focus();
+          f.focusHead();
+        }}
+        // Fechar no Concluído zera o fluxo (depois da animação de saída, sem piscar a 1ª etapa).
+        onCloseAutoFocus={() => {
+          if (f.draft.step === "ok") f.reset();
         }}
       >
-        <DialogKicker className="shrink-0">
-          {STEP_INDEX[step] + 1}/{STEPS.length} · {STEPS[STEP_INDEX[step]]}
-        </DialogKicker>
-        <DialogHeader className={cn("shrink-0 px-5 pb-5 pt-5 text-left sm:px-8 sm:pt-6 lg:px-10 lg:pt-8", step === "done" && "gap-1 pb-3 pt-3 sm:pt-4 lg:pt-4")}>
-          <DialogTitle
-            ref={titleRef}
-            tabIndex={-1}
-            className={cn("flex items-center gap-3 text-2xl leading-tight outline-none sm:text-3xl", step === "done" && "gap-2 text-xl sm:text-xl")}
-          >
-            <span className={cn("grid size-11 shrink-0 place-items-center", step === "done" ? "size-8 bg-primary text-primary-foreground" : "bg-secondary text-primary")}>
-              {step === "done" ? <PixelCheck /> : <PixelHeart className="size-6" />}
-            </span>
-            {step === "form" ? "Simule sua contribuição" : step === "pay" ? "Simular pagamento" : "Simulação concluída"}
-          </DialogTitle>
-          <DialogDescription className={step === "done" ? "text-xs leading-5" : undefined}>
-            {step === "form"
-              ? "Pré-lançamento: teste a criação de um edifício sem pagar."
-              : step === "pay"
-                ? "Confira o valor e confirme."
-                : `Seu edifício ${
-                    doneGrew ? "cresceu nesta simulação." : "foi salvo neste navegador."
-                  }`}
-          </DialogDescription>
-        </DialogHeader>
-        <div className="shrink-0 px-5 sm:px-8 lg:px-10">
-          <Stepper current={STEP_INDEX[step]} />
-        </div>
+        <div inert={f.asking} className="flex min-h-0 flex-1 flex-col">
+          <div className="flex h-[52px] shrink-0 items-center gap-2.5 bg-primary pr-1 pl-4 text-primary-foreground md:h-14 md:pr-2 md:pl-6">
+            <DialogTitle className="min-w-0 flex-1 truncate text-base leading-normal font-extrabold tracking-[-0.01em] md:text-lg">
+              {step === "ok" ? "Contribuição concluída" : "Fazer uma contribuição"}
+            </DialogTitle>
+            <span className="shrink-0 bg-ambar px-[7px] pt-1 pb-[5px] font-mono text-[11px] leading-none text-tinta">Teste</span>
+            <button type="button" aria-label="Fechar" onClick={f.requestClose} className="grid size-11 shrink-0 place-items-center transition-colors hover:bg-verde-700">
+              <PixelClose />
+            </button>
+          </div>
 
-        {active?.step === "pay" ? (
-          <div className="flex min-h-0 flex-1 flex-col">
-            <div className={scrollClass}>
-              <p className="text-3xl font-semibold">{formatBRL(active.contribution.value)}</p>
-              <p className="mt-3 text-sm text-muted-foreground">A simulação não envia dinheiro à ONG nem altera a cidade de outras pessoas.</p>
-              {error && <p role="alert" className="mt-4 flex gap-1.5 text-sm text-destructive"><ErrorMark />{error}</p>}
-            </div>
-            <div className={cn(footerClass, "flex flex-wrap justify-between gap-2")}>
-              <Button type="button" variant="ghost" disabled={creating} onClick={() => { setFlow({ step: "form" }); setError(null); }}>Alterar simulação</Button>
-              <Button type="button" disabled={creating} onClick={confirmSimulation}>Confirmar pagamento simulado</Button>
-            </div>
-          </div>
-        ) : active?.step === "done" ? (
-          <div className="flex min-h-0 flex-1 flex-col">
-            <div className={scrollClass}>
-              <p className="text-sm text-muted-foreground">Veja e administre seu edifício em Meus edifícios.</p>
-            </div>
-            <div className={cn(footerClass, "flex flex-wrap justify-end gap-2")}>
-              <Button type="button" variant="outline" className="h-11" onClick={() => setFlow({ step: "form" })}>Nova simulação</Button>
-              <Button type="button" className="h-11" onClick={() => {
-                handleOpenChange(false);
-                onViewBuilding(active.donationId);
-              }}>Ver meu edifício</Button>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} aria-busy={creating} className="flex min-h-0 flex-1 flex-col">
-            <div className={cn(scrollClass, "space-y-6")}>
-              <fieldset disabled={creating} className="grid min-w-0 gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:gap-8">
-                <div className="min-w-0 space-y-6">
-                  {buildings.length > 0 && (
-                    <div>
-                      <p id={`${amountId}-building`} className={labelClass}>Edifício</p>
-                      <RadioGroup.Root
-                        aria-labelledby={`${amountId}-building`}
-                        value={growing ? "grow" : "new"}
-                        onValueChange={(next) => setGrow(next === "grow")}
-                        className="grid grid-cols-2 gap-3"
-                      >
-                        <RadioGroup.Item value="new" disabled={atBuildingLimit} className={radioCardClass}>
-                          {radioMark}
-                          Novo edifício
-                        </RadioGroup.Item>
-                        <RadioGroup.Item value="grow" className={radioCardClass}>
-                          {radioMark}
-                          Aumentar edifício
-                        </RadioGroup.Item>
-                      </RadioGroup.Root>
-                      {atBuildingLimit && <p className="mt-2 text-xs text-muted-foreground">Limite de 3 edifícios por conta.</p>}
-                      {growing && (
-                        <Select value={pickedBuilding} onValueChange={setBuildingId}>
-                          <SelectTrigger aria-label="Qual edifício" className={`mt-4 ${selectClass}`}>
-                            <SelectValue placeholder="Qual edifício?" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {buildings.map((building, index) => (
-                              <SelectItem key={building.id} value={String(building.id)}>
-                                Edifício {index + 1} · {formatBRL(building.value)}
-                                {building.ongName && ` · ${building.ongName}`}
-                                {building.place && ` · ${building.place}`}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      )}
-                    </div>
+          {/* Concluído ocupa o palco inteiro, sem progresso. */}
+          {step !== "ok" && <Progress step={step} onGo={f.paying ? undefined : (to) => f.go(to, -1)} />}
+
+          <div id={`${uid}-stage`} className="flex min-h-0 flex-1 flex-col">
+            {step === "ok" ? (
+              <DoneStep f={f} viewLabel={viewLabel} onView={(donationId) => {
+                f.close();
+                onViewBuilding(donationId);
+              }} />
+            ) : (
+              <div id={`${uid}-view`} className="flex min-h-0 flex-1 flex-col">
+                {step === "ong" ? <OngStep key="ong" f={f} onProfile={setProfileId} /> : (
+                  <div key={step} className={scrollClass}>
+                    {step === "valor" ? <ValueStep f={f} /> : step === "conf" ? <ConfirmStep f={f} /> : <PayStep f={f} />}
+                  </div>
+                )}
+                {/* Lista de ONGs no desktop: o painel lateral tem o próprio botão. */}
+                <div className={cn("flex min-h-[68px] shrink-0 items-center gap-3 px-4 pt-2 pb-3 md:gap-4 md:px-7 md:pt-2.5 md:pb-4", step === "ong" && "md:hidden")}>
+                  {step !== "ong" && (
+                    <Button type="button" variant="link" className="h-11 px-0.5 text-foreground" disabled={f.paying} onClick={f.back}>
+                      Voltar
+                    </Button>
                   )}
-                  <div>
-                    <label htmlFor={ongFieldId} className={labelClass}>
-                      ONG
-                    </label>
-                    <OngCombobox id={ongFieldId} ongs={ongs} value={pickedOng} onChange={setOngId} />
-                  </div>
-                  {!growing && (
-                    <div>
-                      <label htmlFor={cityFieldId} className={labelClass}>
-                        Cidade do edifício
-                      </label>
-                      <CityCombobox id={cityFieldId} value={pickedCity} onChange={setCity} />
-                      <p className="mt-2 text-xs text-muted-foreground">Seu edifício aparecerá nesta cidade.</p>
-                    </div>
-                  )}
-                  <div className="flex items-center gap-3 bg-secondary p-3 text-sm text-foreground">
-                    <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center bg-primary text-primary-foreground"><PixelBuilding /></span>
-                    <p>{growing ? "Sua contribuição aumenta o valor do edifício escolhido." : "Após a simulação, administre seu edifício em Meus edifícios."}</p>
-                  </div>
-                </div>
-                <div className="min-w-0 bg-card p-5 sm:p-6">
-                  <label htmlFor={amountId} className={labelClass}>
-                    Valor simulado
-                  </label>
-                  {/* Campo com prefixo (DS): grupo `field`, R$ em bloco verde-100, input sem moldura. */}
-                  <div className="field mb-4 flex h-14 items-stretch">
-                    <span aria-hidden="true" className="grid place-items-center bg-secondary px-4 font-mono text-secondary-foreground">
-                      R$
-                    </span>
-                    <input
-                      id={amountId}
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      spellCheck={false}
-                      placeholder="0,00"
-                      className="min-w-0 flex-1 bg-transparent px-4 text-2xl font-semibold tracking-[-0.02em] tabular-nums outline-none placeholder:text-placeholder"
-                      value={amount}
-                      aria-invalid={amountError ? true : undefined}
-                      aria-describedby={`${amountHintId}${amountError ? ` ${amountErrorId}` : ""}`}
-                      onFocus={(event) => event.target.select()}
-                      onChange={(event) => {
-                        const next = formatMoneyInput(event.target.value);
-                        if (next !== null) setAmount(next);
-                      }}
-                      onPaste={(event) => {
-                        event.preventDefault();
-                        const next = normalizeMoneyInput(event.clipboardData.getData("text"));
-                        if (next !== null) setAmount(next);
-                      }}
-                      onBlur={() => setAmountBlurred(true)}
-                    />
-                  </div>
-                  <RadioGroup.Root
-                    aria-label="Valores sugeridos"
-                    value={value !== null && PRESETS.includes(value) ? String(value) : ""}
-                    onValueChange={(preset) => {
-                      setAmount(`${preset},00`);
-                      setAmountBlurred(false);
-                    }}
-                    className="grid grid-cols-2 gap-3 min-[380px]:grid-cols-4"
-                  >
-                    {PRESETS.map((preset) => (
-                      <RadioGroup.Item key={preset} value={String(preset)} className={chipClass}>
-                        {formatBRL(preset)}
-                      </RadioGroup.Item>
-                    ))}
-                  </RadioGroup.Root>
-                  <p id={amountHintId} className="mt-3 text-xs text-muted-foreground">Mínimo de {formatBRL(MIN_VALUE)}. Você pode digitar outro valor.</p>
-                  {amountError && (
-                    <p id={amountErrorId} role="alert" className="mt-2 flex gap-1.5 text-sm text-destructive">
-                      <ErrorMark />
-                      {amountError}
+                  {footError && (
+                    <p id={`${uid}-foot`} role="alert" className="flex min-w-0 flex-1 items-center gap-2 text-xs leading-snug text-destructive md:justify-end md:text-right md:text-[13px]">
+                      <ErrorMark className="mt-0" />
+                      {footError}
                     </p>
                   )}
-                  <dl className="mt-5 space-y-3 border-t pt-5 text-sm">
-                    <div className="flex justify-between gap-4">
-                      <dt className="text-muted-foreground">ONG</dt>
-                      <dd className="min-w-0 break-words text-right font-medium">{destinationName ?? "Selecione uma ONG"}</dd>
-                    </div>
-                    <div className="flex justify-between gap-4">
-                      <dt className="text-muted-foreground">Cidade</dt>
-                      <dd className="min-w-0 break-words text-right font-medium">{destinationPlace ?? (growing ? selectedBuilding ? "Cidade do edifício" : "Selecione um edifício" : "Selecione uma cidade")}</dd>
-                    </div>
-                    <div className="flex justify-between gap-4">
-                      <dt className="text-muted-foreground">Pagamento</dt>
-                      <dd className="font-medium">Simulado · sem cobrança</dd>
-                    </div>
-                    {growing && selectedBuilding && value !== null && (
-                      <div className="flex justify-between gap-4 border-t pt-3">
-                        <dt className="text-muted-foreground">Edifício após a contribuição</dt>
-                        <dd className="font-medium tabular-nums">{formatBRL(selectedBuilding.value + value)}</dd>
-                      </div>
-                    )}
-                  </dl>
+                  <Button
+                    type="button"
+                    className={cn("ml-auto h-11 px-[22px]", f.paying && "disabled:opacity-100")}
+                    disabled={f.paying || (step === "conf" && f.isLoading)}
+                    aria-busy={f.paying || undefined}
+                    onClick={f.next}
+                  >
+                    {f.paying ? <><PayFill /><span className="sr-only">Confirmando o pagamento…</span></> : cta}
+                  </Button>
                 </div>
-              </fieldset>
-            </div>
-            <div className={cn(footerClass, "flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between")}>
-              <div className="text-sm text-muted-foreground empty:hidden">
-                {error ? <p role="alert" className="flex gap-1.5 text-destructive"><ErrorMark />{error}</p>
-                  : !contribution ? <p>{growing && !selectedBuilding ? "Escolha o edifício para continuar." : !selectedOng ? "Escolha uma ONG para continuar." : !growing && !pickedCity ? "Escolha uma cidade para continuar." : "Informe um valor a partir de R$ 5."}</p>
-                  : !user ? <p>Entre para vincular o edifício à sua conta.</p>
-                  : null}
               </div>
-              <Button type="submit" size="lg" className="w-full px-6 sm:w-auto sm:min-w-52" disabled={!contribution || creating || isLoading}>
-                {creating ? (
-                  <>
-                    <BlockLoader />
-                    Salvando…
-                  </>
-                ) : !user ? (
-                  "Entrar para continuar"
-                ) : (
-                  <>
-                    Ir para simulação
-                    <ArrowRight aria-hidden="true" />
-                  </>
-                )}
-              </Button>
+            )}
+          </div>
+        </div>
+
+        {f.asking && (
+          <div id={`${uid}-ask`} ref={askIn} className="absolute inset-0 z-10 flex items-center justify-center bg-background/85 p-4">
+            <div
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby={`${uid}-ask-h`}
+              aria-describedby={`${uid}-ask-p`}
+              className="flex w-full max-w-[380px] flex-col gap-2.5 pixel bevel-edge bg-card px-5 pt-5 pb-5"
+              // O trap do Radix não enxerga o fundo `inert` e mira o X: Tab parava no último botão. Tab alterna os dois.
+              onKeyDown={(event) => {
+                if (event.key !== "Tab") return;
+                event.preventDefault();
+                event.stopPropagation();
+                const [stayButton, leaveButton] = event.currentTarget.querySelectorAll("button");
+                (document.activeElement === stayButton ? leaveButton : stayButton).focus();
+              }}
+            >
+              <h3 id={`${uid}-ask-h`} className={headClass}>Sair da contribuição?</h3>
+              <p id={`${uid}-ask-p`} className="text-[15px] leading-normal text-pretty text-muted-foreground">
+                Sua contribuição ainda não foi concluída. Se sair agora, suas escolhas ficam guardadas para quando você voltar.
+              </p>
+              <div className="mt-1.5 flex flex-col items-center gap-1.5">
+                <Button type="button" autoFocus className="h-11 w-full" onClick={f.stay}>Continuar contribuindo</Button>
+                <Button type="button" variant="link" className="h-8 px-0.5" onClick={f.close}>Sair mesmo assim</Button>
+              </div>
             </div>
-          </form>
+          </div>
         )}
-        <SimulationNotice />
+
+        {/* "Ver perfil" da etapa ONG; contribuir pelo perfil escolhe a ONG e segue para o Valor. */}
+        <OngProfileDialog
+          ongId={profileId}
+          initial={profileId === null ? undefined : f.details?.get(profileId)}
+          onClose={() => setProfileId(null)}
+          onDonate={(id) => {
+            setProfileId(null);
+            f.go("valor", 1, { ongId: id });
+          }}
+        />
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Desktop: 4 etapas com nome, concluídas clicáveis para voltar. Celular: blocos + "Etapa N de 4". */
+function Progress({ step, onGo }: { step: (typeof STEPS)[number]; onGo?: (to: Step) => void }) {
+  const at = STEPS.indexOf(step) + 1;
+  const itemClass = "flex min-w-0 items-center gap-2.5 py-1 pr-1.5 text-left";
+  return (
+    <nav aria-label="Etapas da contribuição" className="shrink-0">
+      <ol className="hidden grid-cols-4 px-7 pt-3.5 pb-1.5 md:grid">
+        {STEPS.map((s, i) => {
+          const done = at > i + 1;
+          const cur = at === i + 1;
+          const body = (
+            <>
+              <span className={cn(
+                "grid size-6 shrink-0 place-items-center font-mono text-[13px] font-semibold transition-colors duration-[260ms] ease-[steps(3,end)] motion-reduce:transition-none",
+                done ? "bg-verde-700 text-primary-foreground" : cur ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
+              )}>
+                {done ? <PixelCheck className="w-3.5" /> : i + 1}
+              </span>
+              <span className={cn("text-[13px] leading-tight font-bold whitespace-nowrap underline-offset-3 group-hover:underline", done || cur ? "text-foreground" : "text-muted-foreground")}>
+                {LABELS[i]}
+              </span>
+            </>
+          );
+          return (
+            <li key={s} aria-current={cur ? "step" : undefined} className="flex min-w-0 items-center">
+              {done && onGo ? (
+                <button type="button" aria-label={`Voltar para a etapa ${i + 1}, ${LABELS[i]}`} onClick={() => onGo(s)} className={cn(itemClass, "group")}>
+                  {body}
+                </button>
+              ) : <span className={itemClass}>{body}</span>}
+              {i < STEPS.length - 1 && (
+                <span aria-hidden="true" className="relative mr-3 ml-1 h-[3px] flex-[1_0_16px] overflow-hidden bg-muted">
+                  <span className={cn(
+                    "absolute inset-0 origin-left bg-primary transition-transform delay-80 duration-[420ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none",
+                    done ? "scale-x-100" : "scale-x-0",
+                  )} />
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <div className="flex flex-col gap-2 px-4 pt-3 pb-1.5 md:hidden">
+        <BlockBar size="sm" value={at - 1} max={STEPS.length} blocks={STEPS.length} label="Progresso da contribuição" className="gap-1 *:h-1.5" />
+        <p className="text-[13px] font-extrabold">Etapa {at} de 4 · {LABELS[at - 1]}</p>
+      </div>
+    </nav>
+  );
+}
+
+/** Espaço que abre e fecha com altura + fade; fechado não ocupa nada. Aberto, não corta (lista da cidade). */
+function Slot({ open, className, children, onUpdate }: { open: boolean; className?: string; children: ReactNode; onUpdate?: () => void }) {
+  const reduce = useReducedMotion();
+  return (
+    <motion.div
+      initial={false}
+      inert={!open}
+      animate={open ? { height: "auto", opacity: 1, transitionEnd: { overflow: "visible" } } : { height: 0, opacity: 0, overflow: "hidden" }}
+      transition={reduce ? { duration: 0 } : spring(open ? 0.32 : 0.26)}
+      onUpdate={onUpdate}
+      className={cn("-mx-1 px-1", className)}
+    >
+      {children}
+    </motion.div>
+  );
+}
+
+/** Erro de campo num `Slot`: o texto fica até a saída terminar. */
+function ErrorSlot({ id, text }: { id?: string; text?: string | false }) {
+  const [shown, setShown] = useState(text || "");
+  if (text && text !== shown) setShown(text);
+  return (
+    <Slot open={!!text}>
+      <p id={id} aria-live="polite" className="flex items-start gap-2 pt-2 text-sm font-bold text-destructive">
+        <ErrorMark />
+        {shown}
+      </p>
+    </Slot>
+  );
+}
+
+/** Logo da ONG (ou 1ª foto); sem imagem ou com falha, iniciais. Nome sempre ao lado: alt vazio. */
+function Thumb({ o, className }: { o: OngProfile; className: string }) {
+  return (
+    <Avatar className={cn("m-0.5", className)}>
+      {o.thumb && <AvatarImage src={o.thumb} alt="" draggable={false} />}
+      <AvatarFallback>{initials(o.name)}</AvatarFallback>
+    </Avatar>
+  );
+}
+
+function Stats({ stats }: { stats: OngProfile["stats"] }) {
+  if (!stats.length) return null;
+  return (
+    <ul className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
+      {stats.map(([n, label]) => (
+        <li key={label} className="flex flex-col">
+          <strong className="font-extrabold">{n}</strong>
+          <span>{label}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// ── 1 · ONG ─────────────────────────────────────────────────────────────────
+
+/** Título e busca parados; só a lista rola. Desktop: painel da ONG escolhida entra à direita. */
+function OngStep({ f, onProfile }: { f: F; onProfile: (ongId: number) => void }) {
+  const paneRef = useRef<HTMLElement>(null);
+  const paneFx = useRef<"first" | "swap" | null>(null);
+  const { ong, uid } = f;
+  const ongId = f.draft.ongId;
+  const q = normalizeSearch(f.draft.q);
+  const list = f.profiles.filter((o) => normalizeSearch(`${o.name} ${o.city}`).includes(q));
+
+  // 1ª escolha: painel abre da direita (a lista estreita junto); depois só troca o conteúdo.
+  useLayoutEffect(() => {
+    const fx = paneFx.current;
+    paneFx.current = null;
+    const pane = paneRef.current;
+    const inner = pane?.firstElementChild as HTMLElement | null | undefined;
+    if (!fx || !pane || !inner || pane.offsetParent === null || reduced()) return;
+    inner.style.opacity = "0";
+    if (fx === "first") {
+      animate(pane, { width: [0, 340] }, spring(0.4));
+      animate(inner, { opacity: [0, 1], x: [24, 0] }, { duration: 0.34, ease: OUT, delay: 0.08 });
+    } else animate(inner, { opacity: [0, 1], y: [6, 0] }, { duration: 0.3, ease: OUT });
+  }, [ongId]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 pt-2 md:grid md:grid-cols-[minmax(0,1fr)_auto] md:grid-rows-[auto_minmax(0,1fr)] md:gap-x-0 md:gap-y-[18px] md:pt-2.5 md:pr-0 md:pl-7">
+      <div className="flex shrink-0 flex-col gap-3 md:col-start-1 md:row-start-1 md:mr-7">
+        <h3 data-in id={`${f.uid}-head`} tabIndex={-1} className={headClass}>Escolha a ONG</h3>
+        <Input
+          data-in
+          type="text"
+          inputMode="search"
+          enterKeyHint="search"
+          autoComplete="off"
+          placeholder="Buscar por nome ou cidade"
+          aria-label="Buscar ONG por nome ou cidade"
+          value={f.draft.q}
+          onChange={(event) => f.patch({ q: event.target.value })}
+        />
+      </div>
+      <div data-listbox className="-mx-2 -mt-1 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 pt-1 pb-4 [scrollbar-width:thin] md:col-start-1 md:row-start-2 md:mr-5 md:-ml-2">
+        {/* Grupo de rádio: setas ↑↓ andam e escolhem. */}
+        <RadioGroup.Root
+          id={`${uid}-list`}
+          aria-label="ONGs"
+          aria-describedby={f.errors.ong ? `${uid}-foot` : undefined}
+          orientation="vertical"
+          value={ongId === null ? "" : String(ongId)}
+          onValueChange={(next) => {
+            paneFx.current = ongId === null ? "first" : "swap";
+            f.pickOng(Number(next));
+          }}
+          className="flex flex-col gap-2.5"
+        >
+          {list.map((o) => <OngCard key={o.id} o={o} on={o.id === ongId} err={!!f.errors.ong} onProfile={() => onProfile(o.id)} />)}
+        </RadioGroup.Root>
+        {!list.length && (
+          <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
+            {f.profiles.length ? (
+              <>
+                Nenhuma ONG encontrada.
+                <Button type="button" variant="link" className="h-8 px-0.5" onClick={() => f.patch({ q: "" })}>Limpar busca</Button>
+              </>
+            ) : "Nenhuma ONG disponível."}
+          </p>
+        )}
+      </div>
+      {ong && (
+        <aside ref={paneRef} aria-label="ONG escolhida" className="-mt-2.5 hidden min-h-0 w-[340px] overflow-hidden bg-card md:col-start-2 md:row-span-2 md:row-start-1 md:block">
+          <div key={ong.id} className="flex h-full w-[340px] flex-col">
+            <div data-in className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-7 pt-[22px] pb-2 [scrollbar-width:thin]">
+              {/* 1 foto ocupa tudo; 2 lado a lado; 3 = grande + duas. */}
+              {ong.photos.length > 0 && (
+                <div className="m-[3px] grid aspect-[20/9] shrink-0 grid-cols-[2fr_1fr] grid-rows-2 gap-[3px] pixel bg-tinta">
+                  {ong.photos.map(({ src, alt }, i) => (
+                    <img key={src} src={src} alt={alt} draggable={false} className={cn("size-full min-h-0 bg-muted object-cover", (i === 0 || ong.photos.length === 2) && "row-span-2", ong.photos.length === 1 && "col-span-2")} />
+                  ))}
+                </div>
+              )}
+              <h4 className="pt-1 text-lg leading-tight font-extrabold">{ong.name}</h4>
+              {ong.bio && <p className="text-[13px] leading-normal text-pretty text-muted-foreground">{ong.bio}</p>}
+              <Stats stats={ong.stats} />
+            </div>
+            <div data-in className="flex min-h-[68px] shrink-0 items-center justify-between gap-3 px-7 pt-2.5 pb-4">
+              <Button type="button" variant="link" className="h-11 px-0.5" onClick={() => onProfile(ong.id)}>Ver perfil</Button>
+              <Button type="button" className="h-11 px-[22px]" onClick={f.next}>Escolher esta ONG</Button>
+            </div>
+          </div>
+        </aside>
+      )}
+    </div>
+  );
+}
+
+/** ONG da lista: o cartão inteiro é o rádio. Escolhida, cresce no lugar com bio inteira, fotos e números (celular). */
+function OngCard({ o, on, err, onProfile }: { o: OngProfile; on: boolean; err: boolean; onProfile: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  return (
+    <div
+      ref={ref}
+      data-in
+      className={cn(
+        "relative m-0.5 flex flex-col py-2 pr-3 pl-2 pixel transition-colors",
+        on ? "bg-secondary pixel-ink-verde" : "pixel-thin bg-card hover:bg-background",
+        err && "[--pixel-drop:0_0_0_4px_var(--color-ambar-100)]",
+      )}
+    >
+      <RadioGroup.Item value={String(o.id)} aria-label={[o.name, o.city, o.bio].filter(Boolean).join(". ")} className="absolute inset-0 size-full [--focus-offset:2px]" />
+      <div className="pointer-events-none relative flex items-center gap-3">
+        <Thumb o={o} className="size-16" />
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate text-[15px] leading-[1.3] font-extrabold">{o.name}</span>
+          {o.city && <span className="font-mono text-[11px] text-muted-foreground">{o.city}</span>}
+          {o.bio && <span className={cn("line-clamp-2 text-[13px] leading-[1.4] text-muted-foreground", on && "max-md:line-clamp-none")}>{o.bio}</span>}
+        </div>
+        <span aria-hidden="true" className="m-0.5 grid size-5 shrink-0 place-items-center pixel pixel-thin bg-card">
+          <span className={cn("size-2.5 bg-primary transition-transform duration-150 ease-[steps(2,end)] motion-reduce:transition-none", on ? "scale-100" : "scale-0")} />
+        </span>
+      </div>
+      <Slot open={on} className="pointer-events-none relative md:hidden" onUpdate={on ? () => keepVisible(ref.current) : undefined}>
+        <div className="flex flex-col gap-3 px-0.5 pt-3 pb-1">
+          {o.photos.length > 0 && (
+            <div className="grid grid-cols-3 gap-1">
+              {o.photos.map(({ src, alt }) => (
+                <img key={src} src={src} alt={alt} loading="lazy" draggable={false} className="aspect-[3/2] w-full bg-muted object-cover" />
+              ))}
+            </div>
+          )}
+          <Stats stats={o.stats} />
+          {/* Slot ignora o toque (vai ao rádio); só este botão recebe. */}
+          <Button type="button" variant="link" className="pointer-events-auto h-8 self-start px-0.5" onClick={onProfile}>Ver perfil</Button>
+        </div>
+      </Slot>
+    </div>
+  );
+}
+
+// ── 2 · Valor e edifício ────────────────────────────────────────────────────
+
+function ValueStep({ f }: { f: F }) {
+  const { ong, uid, errors, buildings, kind } = f;
+  if (!ong) return null;
+  const err = (key: keyof Errors) => (errors[key] ? `${uid}-${key}-err` : undefined);
+  return (
+    <>
+      <h3 data-in id={`${f.uid}-head`} tabIndex={-1} className={headClass}>Quanto você quer contribuir?</h3>
+      {/* A ONG escolhida, com a mesma foto da lista, para não haver dúvida. */}
+      <div data-in className="flex items-center gap-3.5">
+        <Thumb o={ong} className="size-16" />
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <p className="text-sm leading-snug text-muted-foreground">
+            Para <strong className="text-[15px] font-extrabold text-foreground">{ong.name}</strong>
+          </p>
+          {ong.city && <span className="font-mono text-xs text-muted-foreground">{ong.city}</span>}
+          {ong.bio && <span className="line-clamp-2 text-[13px] leading-[1.4] text-muted-foreground">{ong.bio}</span>}
+        </div>
+      </div>
+      <div className="flex flex-col gap-5 md:grid md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] md:items-start md:gap-9">
+        <div data-in className="flex flex-col">
+          <label data-shake className="field m-[3px] flex h-16 cursor-text items-center gap-2.5 px-4">
+            <span aria-hidden="true" className="shrink-0 text-lg font-extrabold text-primary">R$</span>
+            <input
+              id={`${uid}-amount`}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="0,00"
+              aria-label="Valor da contribuição, em reais"
+              aria-invalid={errors.amount ? true : undefined}
+              aria-describedby={err("amount")}
+              className="h-full min-w-0 flex-1 bg-transparent text-[30px] font-extrabold tracking-[-0.01em] outline-none placeholder:text-placeholder"
+              value={f.draft.amount}
+              onChange={(event) => f.setAmount(event.target.value)}
+              onPaste={(event) => {
+                event.preventDefault();
+                f.setAmount(event.clipboardData.getData("text"), true);
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                f.next();
+              }}
+            />
+          </label>
+          <ErrorSlot id={`${uid}-amount-err`} text={errors.amount} />
+          <div role="group" aria-label="Sugestões de valor" className="flex flex-wrap gap-x-5 gap-y-1 px-0.5 pt-2.5">
+            {PRESETS.map((preset) => (
+              <Button key={preset} type="button" variant="link" className="h-7 px-0 text-sm" onClick={() => f.setPreset(preset)}>
+                {formatBRL(preset)}
+              </Button>
+            ))}
+          </div>
+        </div>
+
+        <section data-in aria-label="Seu edifício" className="flex flex-col">
+          {buildings.length > 0 && (
+            <>
+              <RadioGroup.Root
+                data-shake
+                aria-label="Seu edifício"
+                aria-describedby={err("kind")}
+                value={kind ?? ""}
+                onValueChange={(next) => f.setKind(next as Kind)}
+                className="grid grid-cols-2 gap-2"
+              >
+                <RadioGroup.Item id={`${uid}-kind`} value="new" disabled={f.atLimit} className={segClass}>
+                  <span className="text-sm leading-tight font-bold">Novo edifício</span>
+                </RadioGroup.Item>
+                <RadioGroup.Item value="grow" className={segClass}>
+                  <span className="text-sm leading-tight font-bold">Aumentar o meu</span>
+                  <span className="max-w-full truncate text-xs leading-tight text-muted-foreground">
+                    {buildings.length === 1 ? describe(buildings[0]) : `${buildings.length} edifícios`}
+                  </span>
+                </RadioGroup.Item>
+              </RadioGroup.Root>
+              {f.atLimit && <p className="pt-2 text-[13px] text-muted-foreground">Limite de 3 edifícios por conta.</p>}
+              <ErrorSlot id={`${uid}-kind-err`} text={errors.kind && "Escolha uma das opções."} />
+            </>
+          )}
+          {/* Cidade só para edifício novo; escolha do edifício só com mais de um. */}
+          <Slot open={kind === "new"}>
+            <div data-shake className="pt-3 pb-1">
+              <label htmlFor={`${uid}-city`} className="mb-2 block mono-label">Cidade do edifício</label>
+              <CityCombobox
+                id={`${uid}-city`}
+                value={f.city}
+                onChange={(city) => {
+                  f.patch({ city });
+                  f.fix({ city: undefined });
+                }}
+                aria-invalid={errors.city}
+                aria-describedby={err("city")}
+              />
+              <ErrorSlot id={`${uid}-city-err`} text={errors.city && "Diga em que cidade o edifício vai ficar."} />
+            </div>
+          </Slot>
+          <Slot open={kind === "grow" && buildings.length > 1}>
+            <div data-shake className="pt-3 pb-1">
+              <Select
+                value={f.draft.buildingId}
+                onValueChange={(buildingId) => {
+                  f.patch({ buildingId });
+                  f.fix({ building: undefined });
+                }}
+              >
+                <SelectTrigger id={`${uid}-building`} aria-label="Qual edifício" aria-invalid={errors.building || undefined} aria-describedby={err("building")} className="w-full data-[size=default]:h-11">
+                  <SelectValue placeholder="Qual edifício?" />
+                </SelectTrigger>
+                <SelectContent>
+                  {buildings.map((b, index) => (
+                    <SelectItem key={b.id} value={String(b.id)}>
+                      Edifício {index + 1} · {formatBRL(b.value)}
+                      {b.ongName && ` · ${b.ongName}`}
+                      {b.place && ` · ${b.place}`}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <ErrorSlot id={`${uid}-building-err`} text={errors.building && "Escolha o edifício."} />
+            </div>
+          </Slot>
+        </section>
+      </div>
+    </>
+  );
+}
+
+// ── 3 · Confirmação ─────────────────────────────────────────────────────────
+
+function Change({ what, onClick, className }: { what: string; onClick: () => void; className?: string }) {
+  return (
+    <Button type="button" variant="link" size="xs" aria-label={`Alterar ${what}`} className={cn("h-7 shrink-0 px-0.5 text-[13px]", className)} onClick={onClick}>
+      Alterar
+    </Button>
+  );
+}
+
+function Row({ label, value, what, onChange }: { label: string; value: string; what?: string; onChange?: () => void }) {
+  return (
+    <li className="flex items-start gap-3">
+      <span className="w-[92px] shrink-0 pt-px text-[13px] text-muted-foreground md:w-[120px]">{label}</span>
+      <strong className="min-w-0 flex-1 text-sm font-bold break-words">{value}</strong>
+      {what && onChange && <Change what={what} onClick={onChange} className="-mt-1.5" />}
+    </li>
+  );
+}
+
+function ConfirmStep({ f }: { f: F }) {
+  const { ong, uid } = f;
+  if (!ong) return null;
+  const toValue = () => f.go("valor", -1);
+  return (
+    <>
+      <h3 data-in id={`${f.uid}-head`} tabIndex={-1} className={headClass}>Confirme sua contribuição</h3>
+      <div className="flex flex-col gap-3.5 md:grid md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] md:items-start md:gap-[18px]">
+        <section data-in aria-labelledby={`${uid}-rv-ong`} className={boxClass}>
+          <div className="flex items-center justify-between gap-3">
+            <h4 id={`${uid}-rv-ong`} className="text-[13px] font-extrabold">ONG que vai receber</h4>
+            <Change what="ONG" onClick={() => f.go("ong", -1)} />
+          </div>
+          <div className="flex items-center gap-3.5">
+            <Thumb o={ong} className="size-[72px] md:size-[88px]" />
+            <div className="flex min-w-0 flex-col items-start gap-[5px]">
+              <strong className="text-[17px] leading-tight font-extrabold">{ong.name}</strong>
+              {ong.city && <span className="font-mono text-xs text-muted-foreground">{ong.city}</span>}
+            </div>
+          </div>
+          <p className="flex items-start gap-2.5 bg-ambar-100 px-3 py-2.5 text-[13px] leading-[1.45]">
+            <ErrorMark />
+            <span>No lançamento, o recebedor vai aparecer no app do banco como <strong className="font-extrabold">{ong.bank}</strong>.</span>
+          </p>
+        </section>
+        <section data-in aria-labelledby={`${uid}-rv-you`} className={boxClass}>
+          <h4 id={`${uid}-rv-you`} className="text-[13px] font-extrabold">Sua contribuição</h4>
+          <ul className="flex flex-col gap-3">
+            <Row label="Valor" value={brl(f.value)} what="valor" onChange={toValue} />
+            <Row label="Edifício" value={f.buildingLine} what="edifício" onChange={toValue} />
+            <Row label="Pagamento" value="Pix" />
+          </ul>
+        </section>
+      </div>
+      <p data-in className="text-xs leading-normal text-muted-foreground">
+        Ao confirmar, você concorda com os{" "}
+        <a href={TERMS_PATH} target="_blank" rel="noopener" className={linkClass}>Termos de uso</a> e a{" "}
+        <a href={PRIVACY_PATH} target="_blank" rel="noopener" className={linkClass}>Política de privacidade</a>.
+      </p>
+    </>
+  );
+}
+
+// ── 4 · Pagamento de teste (main: Pix real) ─────────────────────────────────
+
+function PayStep({ f }: { f: F }) {
+  if (!f.ong) return null;
+  const how = [
+    "No lançamento, você vai escanear um QR como este no app do seu banco.",
+    <>E conferir o recebedor <strong className="text-foreground">{f.ong.bank}</strong> e o valor <strong className="text-foreground">{brl(f.value)}</strong>.</>,
+    <>Aqui é só um teste: toque em <strong className="text-foreground">Simular pagamento</strong>.</>,
+  ];
+  return (
+    <>
+      <h3 data-in id={`${f.uid}-head`} tabIndex={-1} className={headClass}>Pagamento de teste</h3>
+      <div data-in className="m-[3px] flex flex-col gap-3.5 pixel bg-card p-3.5 pb-4 md:flex-row md:items-center md:gap-[22px] md:p-[18px]">
+        <SimQr className="self-center md:self-auto" />
+        <ol className="flex min-w-0 flex-col gap-2.5">
+          {how.map((text, i) => (
+            <li key={i} className="flex items-start gap-2.5 text-[13px] leading-[1.45] text-muted-foreground">
+              <span aria-hidden="true" className="grid size-[22px] shrink-0 place-items-center bg-primary font-mono text-[11px] font-semibold text-primary-foreground">{i + 1}</span>
+              <span>{text}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </>
+  );
+}
+
+/** CTA ocupado: seis blocos enchem em sequência (próximo acende em âmbar). */
+function PayFill() {
+  const reduce = useReducedMotion();
+  const block = (delay: number) => ({ initial: reduce ? false : { opacity: 0 }, animate: { opacity: 1 }, transition: { duration: 0.01, delay } });
+  return (
+    <span aria-hidden="true" className="inline-flex gap-[5px]">
+      {Array.from({ length: 6 }, (_, i) => (
+        <span key={i} className="relative size-3 bg-verde-700">
+          <motion.span className="absolute inset-0 bg-ambar" {...block(Math.max(0, i * 0.17 - 0.03))} />
+          <motion.span className="absolute inset-0 bg-papel" {...block(0.06 + i * 0.17)} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
+// ── 5 · Concluído ───────────────────────────────────────────────────────────
+
+function DoneStep({ f, viewLabel, onView }: { f: F; viewLabel: string; onView: (donationId: number) => void }) {
+  const d = f.draft.done;
+  if (!d) return null;
+  const rows = [["Para", d.ongName], ["Valor", `${brl(d.value)} (teste)`], ["Data e hora", d.at], ["Edifício", d.building]];
+  return (
+    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <BuildingRise grew={d.grew} sign={d.sign} />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overscroll-contain p-4 [scrollbar-width:thin] md:gap-4 md:px-8 md:pt-[26px] md:pb-5">
+          <h3 id={`${f.uid}-head`} tabIndex={-1} className="text-2xl leading-[1.15] font-extrabold tracking-[-0.02em] text-balance outline-none md:text-[28px]">
+            Obrigado pela{" "}
+            <span className="relative -mx-0.5 inline-block px-1.5 whitespace-nowrap">
+              <span data-mark aria-hidden="true" className="absolute inset-x-0 top-1 bottom-0 origin-left bg-ambar" />
+              <span className="relative">contribuição</span>
+            </span>
+            !
+          </h3>
+          <p data-in className="text-[15px] leading-normal text-pretty text-muted-foreground">
+            Sua contribuição de teste para {d.ongName} foi registrada. {d.grew ? "Seu edifício cresceu." : `Seu edifício já está de pé em ${d.sign}.`}
+          </p>
+          <section data-in aria-labelledby={`${f.uid}-rcpt`} className={boxClass}>
+            <div className="flex items-center gap-2.5">
+              <span aria-hidden="true" className="grid size-[26px] shrink-0 place-items-center bg-primary text-primary-foreground"><PixelCheck className="w-3.5" /></span>
+              <h4 id={`${f.uid}-rcpt`} className="text-[13px] font-extrabold">Resumo da contribuição de teste</h4>
+            </div>
+            <ul className="flex flex-col gap-[7px]">
+              {rows.map(([label, value]) => (
+                <li key={label} className="flex items-baseline justify-between gap-3 text-[13px] text-muted-foreground">
+                  <span>{label}</span>
+                  <strong className="text-right font-bold break-words text-foreground">{value}</strong>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs leading-[1.45] text-muted-foreground">Nada foi cobrado. O edifício fica salvo neste navegador até o lançamento.</p>
+          </section>
+        </div>
+        <div className="flex shrink-0 flex-col-reverse gap-1.5 px-4 pt-2 pb-3 md:flex-row md:items-center md:px-8 md:pt-2.5 md:pb-4">
+          <div className="flex justify-center md:flex-1 md:justify-start">
+            <Button type="button" variant="link" className="h-8 px-0.5" onClick={f.again}>Fazer outra contribuição</Button>
+          </div>
+          <Button type="button" className="h-11 w-full px-[22px] md:w-auto" onClick={() => onView(d.donationId)}>{viewLabel}</Button>
+        </div>
+      </div>
+    </div>
   );
 }

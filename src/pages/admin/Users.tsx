@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  Building2,
   MoreVertical,
   Search,
   Shield,
@@ -8,7 +9,7 @@ import {
   TriangleAlert,
   Users as UsersIcon,
 } from "lucide-react";
-import { deleteUser, listUsers, setUserAdmin } from "@/api/admin/admin.routes";
+import { deleteUser, deleteUserDonations, listUsers, setUserAdmin } from "@/api/admin/admin.routes";
 import type { User } from "@/api/user/user.types";
 import { ApiError } from "@/api/http";
 import { pageWindow } from "@/lib/pagination";
@@ -51,6 +52,8 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 const PAGE_SIZE = 20;
 
 type Feedback = { ok: boolean; text: string } | null;
+/** O que o diálogo de confirmação apaga: a conta inteira ou só as doações. */
+type DeleteScope = "user" | "donations";
 
 function errMsg(err: unknown, fallback: string) {
   return err instanceof ApiError ? err.message : fallback;
@@ -70,7 +73,7 @@ function UserRow({
   user: User;
   isSelf: boolean;
   onToggleAdmin: (next: boolean) => Promise<void>;
-  onAskDelete: () => void;
+  onAskDelete: (scope: DeleteScope) => void;
 }) {
   const [saving, setSaving] = useState(false);
 
@@ -132,7 +135,11 @@ function UserRow({
             {user.is_admin ? "Remover admin" : "Tornar admin"}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={onAskDelete}>
+          <DropdownMenuItem variant="destructive" onSelect={() => onAskDelete("donations")}>
+            <Building2 />
+            Remover doações
+          </DropdownMenuItem>
+          <DropdownMenuItem variant="destructive" onSelect={() => onAskDelete("user")}>
             <Trash2 />
             Excluir usuário
           </DropdownMenuItem>
@@ -159,6 +166,7 @@ function Users() {
   // Alvo da exclusão: null = diálogo fechado. Guarda o usuário inteiro para o
   // texto de confirmação nomear quem vai embora.
   const [toDelete, setToDelete] = useState<User | null>(null);
+  const [deleteScope, setDeleteScope] = useState<DeleteScope>("user");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
@@ -229,6 +237,12 @@ function Users() {
     setDeleting(true);
     setDeleteError(null);
     try {
+      if (deleteScope === "donations") {
+        const { deleted } = await deleteUserDonations(toDelete.id);
+        setFeedback({ ok: true, text: `${deleted} ${deleted === 1 ? "doação removida" : "doações removidas"} de @${toDelete.username}.` });
+        setToDelete(null);
+        return;
+      }
       await deleteUser(toDelete.id);
       setFeedback({ ok: true, text: `@${toDelete.username} foi excluído.` });
       setToDelete(null);
@@ -239,13 +253,14 @@ function Users() {
       else setReloadKey((k) => k + 1);
     } catch (err) {
       // Mantém o diálogo aberto com o motivo (ex.: 403).
-      setDeleteError(errMsg(err, "Falha ao excluir o usuário"));
+      setDeleteError(errMsg(err, deleteScope === "donations" ? "Falha ao remover as doações" : "Falha ao excluir o usuário"));
     } finally {
       setDeleting(false);
     }
   }
 
-  const deletingSelf = toDelete != null && toDelete.id === me?.id;
+  const deletingSelf = deleteScope === "user" && toDelete != null && toDelete.id === me?.id;
+  const clearingDonations = deleteScope === "donations";
 
   return (
     <SidebarProvider className="h-svh">
@@ -319,8 +334,9 @@ function Users() {
                         user={u}
                         isSelf={u.id === me?.id}
                         onToggleAdmin={(next) => toggleAdmin(u, next)}
-                        onAskDelete={() => {
+                        onAskDelete={(scope) => {
                           setDeleteError(null);
+                          setDeleteScope(scope);
                           setToDelete(u);
                         }}
                       />
@@ -391,12 +407,12 @@ function Users() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-destructive">
               <TriangleAlert className="size-5" />
-              Excluir @{toDelete?.username}?
+              {clearingDonations ? "Remover doações de" : "Excluir"} @{toDelete?.username}?
             </DialogTitle>
             <DialogDescription>
-              Apaga a conta e tudo que é dela: doações, personalizações, indicações e
-              identidades de login. Não dá pra desfazer — o e-mail volta a ficar livre para um
-              novo cadastro.
+              {clearingDonations
+                ? "Apaga todas as doações da conta e os edifícios somem da cena. A conta continua. Não dá pra desfazer."
+                : "Apaga a conta e tudo que é dela: doações, personalizações, indicações e identidades de login. Não dá pra desfazer — o e-mail volta a ficar livre para um novo cadastro."}
             </DialogDescription>
           </DialogHeader>
 
@@ -422,7 +438,7 @@ function Users() {
             </Button>
             <Button variant="destructive" onClick={() => void confirmDelete()} disabled={deleting}>
               {deleting ? <BlockLoader /> : <Trash2 />}
-              Excluir
+              {clearingDonations ? "Remover" : "Excluir"}
             </Button>
           </DialogFooter>
         </DialogContent>

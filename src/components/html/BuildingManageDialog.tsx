@@ -37,6 +37,7 @@ const isWide = () => window.matchMedia(WIDE).matches;
 export function BuildingManageDialog({
   donationId,
   initialTab = "information",
+  initialCategory,
   catalog,
   customization,
   textureSettings,
@@ -48,6 +49,8 @@ export function BuildingManageDialog({
 }: {
   donationId: number;
   initialTab?: "information" | "appearance";
+  /** Categoria da Aparência aberta ao entrar (`screen` = Telão, vindo da recompensa do time). */
+  initialCategory?: string;
   catalog: CustomizationCatalog | null;
   customization: BuildingCustomization;
   textureSettings: TextureSettings;
@@ -141,6 +144,7 @@ export function BuildingManageDialog({
                 side={side}
                 club={myClub.club}
                 onChangeClub={myClub.canChange ? onChangeClub : undefined}
+                initialCategory={initialCategory}
               />
             </Suspense>
           </Tabs.Content>

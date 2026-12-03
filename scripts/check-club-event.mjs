@@ -6,7 +6,10 @@
 // carregando/erro, evento desligado, visitante escolhe → login com a recompensa (desktop ao lado,
 // mobile antes) → resgate sozinho ao entrar, resgate depois do login (`claim`) com conta sem time,
 // com outro time, troca usada, falha passageira (escolha fica) e definitiva (sai), carregando, erro,
-// oferta, lista, meu time, conquista, troca usada, time inativo, 409 e fechar durante o salvamento.
+// oferta, lista, meu time, conquista, troca usada, time inativo, 409 e fechar durante o salvamento; e a
+// recompensa (conquista e "já é seu time"): exemplo no telão (BuildingPreview lazy, parado, primeiras
+// imagens do time sobre o visual do edifício alvo, grade sem WebGL) e o destino (Montar telão, Erguer
+// edifício, Voltar ao telão) que consome a escolha guardada.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -34,6 +37,7 @@ globalThis.localStorage = storage;
 const clubs = await bundle("src/lib/clubs.ts");
 const pending = await bundle("src/lib/clubPending.ts");
 const manifest = await bundle("src/scene/textures/screenImageManifest.ts");
+const SCREEN_MAX_IMAGES = Number(readFileSync("src/scene/types.ts", "utf8").match(/SCREEN_MAX_IMAGES = (\d+);/)[1]);
 
 // --- Contrato com o back: mesmo formato de slug, de key do telão e mesmo teto de imagens ---
 const regexIn = (file, name) => {
@@ -144,13 +148,20 @@ const find = (node, predicate) => {
   return [...(predicate(node) ? [node] : []), ...find(node.props.children, predicate)];
 };
 
-function mount({ user = { id: 7 }, authLoading = false, mine: mineInit = {}, initialClub = null, startPicking, claim, gate, reduced = false, choose,
-  mobile = false, catalog = { isActive: true, clubs: fixture }, catalogError = null } = {}) {
+// Recompensa que o editor passa: visual do edifício alvo e destino (rótulos do CitySceneEditor).
+const LOOK = Object.freeze({ color: "#123456", buildingShape: "twisted", screenSide: "left", screenImages: Object.freeze(["flamengo/1"]), screenLabel: "nickname" });
+const TEXTURES = { facade: "tijolo" };
+const REWARD_LABEL = { back: "Voltar ao telão", screen: "Montar telão", build: "Erguer edifício" };
+const REWARD_TEXT = { back: "Imagens do time para o telão do seu edifício.", screen: "Imagens do time para o telão do seu edifício.", build: "Erga um edifício para exibir o time no telão." };
+
+function mount({ user = { id: 7 }, authLoading = false, mine: mineInit = {}, initialClub = null, startPicking, claim, gate, choose,
+  mobile = false, catalog = { isActive: true, clubs: fixture }, catalogError = null, reward: action = "screen" } = {}) {
   const auth = { user, isLoading: authLoading };
   const props = { gate };
   const slots = [];
   let cursor = 0;
-  const calls = { choose: [], chosen: [], retry: 0, close: 0, catalogRetry: 0, viewMine: 0 };
+  const calls = { choose: [], chosen: [], retry: 0, close: 0, catalogRetry: 0, use: 0, preview: [] };
+  const reward = { action, label: REWARD_LABEL[action], look: LOOK, textureSettings: TEXTURES, onUse: () => { calls.use += 1; } };
   const mine = { club: null, canChange: true, ready: true, error: null, ...mineInit,
     retry: () => { calls.retry += 1; },
     async choose(slug) {
@@ -165,10 +176,12 @@ function mount({ user = { id: 7 }, authLoading = false, mine: mineInit = {}, ini
         const index = cursor++;
         if (!(index in slots)) slots[index] = typeof initial === "function" ? initial() : initial;
         return [slots[index], (value) => { slots[index] = typeof value === "function" ? value(slots[index]) : value; }];
-      }, useEffect: (effect) => { effect(); }, useEffectEvent: (fn) => fn },
+      }, useEffect: (effect) => { effect(); }, useEffectEvent: (fn) => fn, useMemo: (fn) => fn(),
+      // Chunk lazy: `load` fica no componente; ui.preview() carrega e renderiza como o Suspense faria.
+      lazy: (load) => Object.assign(() => assert.fail("Prévia renderizada sem carregar o chunk"), { load }) },
       "react/jsx-runtime": jsx,
-      "motion/react": { domAnimation: {}, LazyMotion: "LazyMotion", useReducedMotion: () => reduced },
-      "motion/react-m": { li: "m.li" },
+      "@/scene/types": { SCREEN_MAX_IMAGES },
+      "@/components/three/BuildingPreview": { BuildingPreview: (props) => { calls.preview.push(props); return null; } },
       "@/api/http": { ApiError },
       "@/hooks/useAuth": { useAuth: () => auth },
       "@/hooks/use-mobile": { useIsMobile: () => mobile },
@@ -191,7 +204,7 @@ function mount({ user = { id: 7 }, authLoading = false, mine: mineInit = {}, ini
   const Dialog = context.exports.default;
   const render = () => {
     cursor = 0;
-    return Dialog({ initialClub, startPicking, claim, gate: props.gate, loginPanel: React.createElement("AuthPanel"), onChosen: (remap) => calls.chosen.push(remap), onViewMine: () => { calls.viewMine += 1; }, onClose: () => { calls.close += 1; } });
+    return Dialog({ initialClub, startPicking, claim, gate: props.gate, loginPanel: React.createElement("AuthPanel"), onChosen: (remap) => calls.chosen.push(remap), reward, onClose: () => { calls.close += 1; } });
   };
   const ui = {
     tree: render(), calls, mine, auth, props,
@@ -205,9 +218,23 @@ function mount({ user = { id: 7 }, authLoading = false, mine: mineInit = {}, ini
     },
     has: (label) => ui.buttons().some((node) => text(node.props.children).includes(label)),
     images: () => find(ui.tree, (node) => node.type?.name === "ClubImages").map((node) => node.props.club.slug),
+    /** Exemplo da recompensa (conquista, já é seu time): time mostrado no telão. */
+    example: () => find(ui.tree, (node) => node.type?.name === "ClubExample").map((node) => node.props.club.slug),
+    /** Renderiza o exemplo: Suspense → chunk do BuildingPreview → props que a prévia recebeu. */
+    async preview() {
+      const [example] = find(ui.tree, (node) => node.type?.name === "ClubExample");
+      assert.ok(example, `Sem exemplo em "${ui.title()}"`);
+      const [suspense] = find(example.type(example.props), (node) => node.type === React.Suspense);
+      assert.ok(suspense, "Prévia fora do Suspense (chunk lazy)");
+      const [element] = find(suspense.props.children, (node) => typeof node.type?.load === "function");
+      const { default: Preview } = await element.type.load();
+      Preview(element.props);
+      return calls.preview.at(-1);
+    },
     confetti: () => find(ui.tree, (node) => node.type === "RewardConfetti").length > 0,
     content: () => find(ui.tree, (node) => node.type === "DialogContent")[0],
     clubButtons: () => find(ui.tree, (node) => node.type === "button"),
+    reward,
     /** Moldura do login no desktop: recompensa (`media`) ao lado do login (`panel`). */
     split: () => find(ui.tree, (node) => node.type === "SplitDialogContent")[0],
     rewards: (tree = ui.tree) => find(tree, (node) => node.type?.name === "ClubReward").map((node) => [node.props.club.slug, node.props.dialog]),
@@ -246,11 +273,10 @@ assert.equal(find(ui.split().props.panel, (node) => node.type === "AuthPanel").l
 assert.deepEqual(ui.rewards(ui.split().props.media), [["gremio", false]], "Desktop: recompensa não está ao lado do login (h2, título é o do login)");
 ui.close();
 assert.deepEqual([ui.calls.close, saved()], [1, "gremio"], "Visitante fechou e perdeu a escolha");
-// Trocar de time no login: volta para a lista, nova oferta, nova escolha substitui.
+assert.equal(find(ui.split().props.media, (node) => node.type === "Button").length, 0, "Login com a recompensa voltou a oferecer outro time");
+// Outro time antes do Sim: lista, nova oferta, nova escolha substitui a guardada.
 ui = mount({ user: null, initialClub: "gremio" });
-ui.button("Sim, é meu time").props.onClick();
-ui.render();
-find(ui.split().props.media, (node) => node.type === "Button" && text(node.props.children) === "Escolher outro time")[0].props.onClick();
+ui.button("Escolher outro time").props.onClick();
 assert.equal(ui.render().title(), "Escolha seu time");
 ui.clubButtons().find((node) => text(node.props.children) === "Flamengo").props.onClick();
 assert.equal(ui.render().title(), "Flamengo é seu time?", "Escolha da lista pulou a oferta");
@@ -265,7 +291,7 @@ ui.render();
 assert.equal(ui.split(), undefined, "Mobile com moldura do desktop");
 assert.deepEqual(ui.rewards(), [["gremio", true]], "Mobile: recompensa não é o título do modal");
 assert.equal(ui.authPanels(), 0, "Mobile: login junto da recompensa");
-assert.ok(ui.has("Escolher outro time"));
+assert.equal(ui.has("Escolher outro time"), false, "Mobile: login com a recompensa voltou a oferecer outro time");
 ui.button("Entrar").props.onClick();
 ui.render();
 assert.deepEqual([ui.authPanels(), ui.rewards().length], [1, 0], "Mobile: Entrar não abriu o login");
@@ -275,7 +301,7 @@ assert.equal(ui.title(), "Escolha seu time", "Visitante com link inválido sem l
 ui = mount({ user: null, authLoading: true, initialClub: "gremio" });
 assert.equal(find(ui.tree, (node) => node.type === "BlockLoader").length, 1, "Oferta antes de saber a sessão");
 store.clear();
-console.log("Visitante: oferta, escolha guardada, login com recompensa (desktop ao lado, mobile antes), trocar de time OK.");
+console.log("Visitante: oferta, escolha guardada, login com recompensa (desktop ao lado, mobile antes), outro time antes do Sim OK.");
 
 // Entrou dentro do modal: sem time grava sozinho → conquista. Outro time: pergunta. Troca usada: mostra o time.
 const enter = (mineInit, extra = {}) => {
@@ -293,7 +319,7 @@ assert.deepEqual(ui.calls.choose, ["gremio"], "Login não resgatou a escolha");
 assert.equal(find(ui.tree, (node) => node.type === "BlockLoader").length, 1, "Resgate mostrou a oferta de novo");
 await settle();
 ui.render();
-assert.equal(ui.title(), "Imagens liberadas");
+assert.equal(ui.title(), "Você ganhou!");
 assert.ok(ui.confetti());
 assert.equal(ui.calls.chosen.length, 1, "Editor não soube do resgate");
 assert.equal(saved(), null, "Escolha resgatada ficou guardada");
@@ -306,8 +332,8 @@ ui.button("Manter Flamengo").props.onClick();
 assert.equal(saved(), null, "Manter deixou a escolha guardada");
 ui = enter({ club: "flamengo", canChange: false });
 assert.equal(ui.title(), "Flamengo já é seu time", "Troca usada: conta não mostrou o time");
-ui.button("Ver personalizações").props.onClick();
-assert.deepEqual([ui.calls.viewMine, saved()], [1, null], "Ver personalizações deixou a escolha guardada");
+ui.button("Montar telão").props.onClick();
+assert.deepEqual([ui.calls.use, ui.calls.close, saved()], [1, 0, null], "Montar telão deixou a escolha guardada (ou fechou por conta própria)");
 assert.equal(enter({ club: "gremio", canChange: true }).title(), "Grêmio já é seu time");
 // Conta com etapa obrigatória (main: termos): etapa antes, resgate depois.
 ui = enter({}, { gate: React.createElement("TermsPanel") });
@@ -329,7 +355,7 @@ const claimed = (extra = {}) => {
 ui = claimed();
 assert.deepEqual(ui.calls.choose, ["gremio"], "claim não gravou");
 await settle();
-assert.deepEqual([ui.render().title(), saved()], ["Imagens liberadas", null]);
+assert.deepEqual([ui.render().title(), saved()], ["Você ganhou!", null]);
 assert.equal(claimed({ mine: { club: "flamengo", canChange: true } }).title(), "Deseja trocar seu time?");
 // Falha passageira: erro na tela, sem repetir sozinho, escolha fica para o próximo login.
 ui = claimed({ choose: async () => { throw new Error("rede"); } });
@@ -410,16 +436,12 @@ assert.deepEqual(ui.calls.choose, ["gremio"]);
 assert.equal(ui.calls.chosen.length, 1, "Editor não soube da escolha");
 assert.deepEqual(ui.calls.chosen[0](["flamengo/3", "flamengo/1"]), ["gremio/3", "gremio/1"], "Editor recebeu a troca por posição do time escolhido");
 assert.doesNotMatch(text(ui.tree), /Seu time:/, "Kicker sem time anterior");
-assert.equal(ui.title(), "Imagens liberadas");
+assert.equal(ui.title(), "Você ganhou!");
 assert.ok(ui.confetti(), "Conquista sem confete");
-assert.equal(find(ui.tree, (node) => node.type?.name === "ClubImages")[0].props.animate, true);
-ui.button("Continuar").props.onClick();
-assert.equal(ui.calls.close, 1);
-ui = mount({ initialClub: "gremio", reduced: true });
-ui.button("Sim, é meu time").props.onClick();
-await settle();
-assert.equal(ui.render().confetti(), false, "Movimento reduzido com confete");
-console.log("Oferta: aceitar, conquista, confete (e sem ele no movimento reduzido), continuar OK.");
+assert.deepEqual([ui.example(), ui.images()], [["gremio"], []], "Conquista sem o exemplo no telão");
+// Movimento reduzido: o modal sempre monta o confete; o próprio confete não dispara.
+assert.match(readFileSync("src/components/pass/RewardConfetti.tsx", "utf8"), /prefers-reduced-motion: reduce/, "Confete sem respeitar movimento reduzido");
+console.log("Oferta: aceitar, conquista com confete (movimento reduzido no próprio confete) e exemplo no telão OK.");
 
 // Escolher outro: lista com busca, sem Voltar quando não há para onde voltar.
 ui = mount({ initialClub: "gremio" });
@@ -449,25 +471,25 @@ assert.equal(ui.title(), "Escolha seu time", "Link de time inativo ofereceu o ti
 assert.equal(mount({ user: null, initialClub: "santos" }).images().length, 0, "Visitante viu imagens de time inativo");
 ui = mount({ mine: { club: "santos", canChange: true }, initialClub: "santos" });
 assert.equal(ui.title(), "Santos já é seu time", "Quem torce por time inativo perdeu o time");
-assert.deepEqual(ui.images(), ["santos"]);
+assert.deepEqual(ui.example(), ["santos"]);
 console.log("Lista: busca, vazio, escolha vira oferta, voltar só com destino OK.");
 
-// Já tem time: mesmo link mostra que já é dele + atalho para as personalizações; troca disponível = Trocar time; usada = sem opção.
+// Já tem time: mesmo link mostra que já é dele + exemplo e destino da recompensa; troca disponível = Trocar time; usada = sem opção.
 ui = mount({ mine: { club: "gremio", canChange: true }, initialClub: "gremio" });
 assert.equal(ui.title(), "Grêmio já é seu time");
-assert.match(text(ui.tree), /As imagens já estão nas suas personalizações\./);
-assert.deepEqual(ui.images(), ["gremio"]);
+assert.match(text(ui.tree), /Imagens do time para o telão do seu edifício\./);
+assert.deepEqual(ui.example(), ["gremio"]);
 assert.equal(ui.confetti(), false);
-assert.equal(ui.buttons()[0], ui.button("Ver personalizações"), "Atalho não é a ação principal");
-ui.button("Ver personalizações").props.onClick();
-assert.deepEqual([ui.calls.viewMine, ui.calls.close], [1, 0], "Atalho não abriu as personalizações");
+assert.equal(ui.buttons()[0], ui.button("Montar telão"), "Destino não é a ação principal");
+ui.button("Montar telão").props.onClick();
+assert.deepEqual([ui.calls.use, ui.calls.close], [1, 0], "Montar telão não levou ao telão");
 ui.button("Trocar time").props.onClick();
 ui.render();
 const current = ui.clubButtons().find((node) => node.props["aria-current"]);
 assert.equal(text(current.props.children), "Grêmio", "Time atual marcado na lista");
 ui.clubButtons().find((node) => text(node.props.children) === "Grêmio").props.onClick();
 assert.equal(ui.render().title(), "Grêmio já é seu time", "Escolher o próprio time não oferece troca");
-console.log("Meu time: já é seu time, atalho para as personalizações, Trocar time OK.");
+console.log("Meu time: já é seu time, exemplo e destino, Trocar time OK.");
 
 // Link de outro time com troca livre: confirmação com atual → novo, manter fecha, trocar grava.
 ui = mount({ mine: { club: "gremio", canChange: true }, initialClub: "flamengo" });
@@ -485,7 +507,7 @@ await settle();
 ui.render();
 assert.deepEqual(ui.calls.choose, ["flamengo"]);
 assert.deepEqual(ui.calls.chosen[0](["gremio/2"]), ["flamengo/2"], "Editor recebeu a troca por posição");
-assert.equal(ui.title(), "Imagens liberadas");
+assert.equal(ui.title(), "Você ganhou!");
 ui = mount({ mine: { club: "gremio", canChange: true }, startPicking: true });
 ui.clubButtons().find((node) => text(node.props.children) === "Flamengo").props.onClick();
 assert.equal(ui.render().title(), "Deseja trocar seu time?", "Escolha na lista (Trocar time) sem confirmação");
@@ -494,10 +516,64 @@ assert.notEqual(ui.title(), "Deseja trocar seu time?", "Slug desconhecido destra
 for (const link of ["flamengo", null, "gremio"]) {
   ui = mount({ mine: { club: "gremio", canChange: false }, initialClub: link });
   assert.equal(ui.title(), "Grêmio já é seu time", `Troca usada mostra o time (link ${link})`);
-  assert.ok(ui.has("Ver personalizações"));
+  assert.ok(ui.has("Montar telão"));
   assert.equal(ui.has("Trocar") || ui.has("Escolher outro time") || ui.has("Sim"), false, "Troca usada ainda oferece troca");
 }
 console.log("Troca: confirmação atual → novo, manter, trocar, escolha da lista, troca usada sem opção OK.");
+
+// Recompensa: conquista e "já é seu time" com o destino que o editor escolheu. screen = edifício próprio,
+// build = sem edifício (contribuição antes), back = editor já no Telão (Trocar time): sem "Agora não".
+for (const action of ["screen", "build", "back"]) {
+  const label = REWARD_LABEL[action];
+  ui = mount({ initialClub: "gremio", reward: action });
+  ui.button("Sim, é meu time").props.onClick();
+  await settle();
+  ui.render();
+  assert.equal(ui.title(), "Você ganhou!");
+  assert.ok(text(ui.tree).includes(REWARD_TEXT[action]), `Conquista (${action}) sem "${REWARD_TEXT[action]}"`);
+  assert.equal(ui.buttons()[0], ui.button(label), `Conquista (${action}): ${label} não é a ação principal`);
+  assert.equal(ui.button(label).props.variant, "reward");
+  assert.equal(ui.has("Agora não"), action !== "back", `Conquista (${action}): Agora não ${action === "back" ? "com o editor aberto" : "ausente"}`);
+  assert.equal(ui.has("Ver personalizações") || ui.has("Continuar"), false, "Atalho antigo na conquista");
+  ui.button(label).props.onClick();
+  assert.deepEqual([ui.calls.use, ui.calls.close], [1, 0], `Conquista (${action}): ${label} não chamou o destino uma vez`);
+  if (action !== "back") {
+    ui.button("Agora não").props.onClick();
+    assert.deepEqual([ui.calls.use, ui.calls.close], [1, 1], "Agora não foi ao destino ou não fechou");
+  }
+  ui = mount({ mine: { club: "gremio", canChange: true }, initialClub: "gremio", reward: action });
+  assert.equal(ui.title(), "Grêmio já é seu time");
+  assert.ok(text(ui.tree).includes(REWARD_TEXT[action]), `Meu time (${action}) sem "${REWARD_TEXT[action]}"`);
+  assert.equal(ui.buttons()[0], ui.button(label), `Meu time (${action}): ${label} não é a ação principal`);
+  assert.equal(ui.has("Agora não") || ui.has("Ver personalizações"), false, `Meu time (${action}): botão fora do lugar`);
+  assert.ok(ui.has("Trocar time"));
+  ui.button(label).props.onClick();
+  assert.deepEqual([ui.calls.use, ui.calls.close], [1, 0], `Meu time (${action}): ${label} não chamou o destino uma vez`);
+}
+// Logado com escolha guardada de antes: ir ao destino consome (como fechar).
+store.clear();
+pending.savePendingClub("flamengo");
+ui = mount({ mine: { club: "gremio", canChange: false }, initialClub: "gremio", reward: "build" });
+ui.button("Erguer edifício").props.onClick();
+assert.deepEqual([ui.calls.use, saved()], [1, null], "Erguer edifício deixou a escolha guardada");
+// Exemplo: prévia lazy com o visual do edifício alvo + as primeiras 4 imagens do time (ordem do catálogo),
+// faixa com o nome, parada; sem WebGL, a grade do time.
+const many = team("internacional", "Internacional", [1, 2, 4, 5, 7, 9]);
+ui = mount({ mine: { club: "internacional", canChange: false }, catalog: { isActive: true, clubs: [...fixture, many] } });
+assert.equal(ui.title(), "Internacional já é seu time");
+let shown = await ui.preview();
+// Spread: objeto e array nascem no contexto do vm (outro protótipo).
+assert.deepEqual({ ...shown.customization, screenImages: [...shown.customization.screenImages] }, { ...LOOK, screenImages: ["internacional/1", "internacional/2", "internacional/4", "internacional/5"], screenLabel: "name" }, "Exemplo sem o visual do edifício ou sem as primeiras imagens do time");
+assert.equal(SCREEN_MAX_IMAGES, 4);
+assert.equal(shown.textureSettings, TEXTURES);
+assert.equal(shown.still, true, "Exemplo girando (telão sai de frente)");
+assert.deepEqual([shown.fallback?.type?.name, shown.fallback?.props.club.slug], ["ClubImages", "internacional"], "Sem WebGL, exemplo não cai na grade do time");
+ui = mount({ initialClub: "gremio", reward: "build" });
+ui.button("Sim, é meu time").props.onClick();
+await settle();
+shown = await ui.render().preview();
+assert.deepEqual([...shown.customization.screenImages], ["gremio/1", "gremio/2", "gremio/3"], "Conquista: exemplo sem as imagens do time");
+console.log("Recompensa: Montar telão / Erguer edifício / Voltar ao telão (texto, Agora não, destino 1×, escolha consumida), exemplo no telão (visual do edifício, 4 primeiras imagens, nome, parado, grade sem WebGL) OK.");
 
 // 409 (troca usada em outra aba): erro na tela, sem conquista. Fechar durante o salvamento não fecha.
 ui = mount({ mine: { club: "gremio", canChange: true }, initialClub: "flamengo", choose: async () => { throw new ApiError(409, "Você já trocou de time."); } });

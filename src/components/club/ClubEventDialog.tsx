@@ -1,14 +1,13 @@
-import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
-import { domAnimation, LazyMotion, useReducedMotion } from "motion/react";
-import * as m from "motion/react-m";
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useState, type ReactNode } from "react";
 import { ApiError } from "@/api/http";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useClubCatalog } from "@/components/hooks/useClubCatalog";
 import { useMyClub } from "@/components/hooks/useMyClub";
 import { clearPendingClub, savePendingClub } from "@/lib/clubPending";
-import { clubImages, findClub, remapScreenImages, searchClubs, type Club } from "@/lib/clubs";
+import { clubImages, findClub, remapScreenImages, searchClubs, type Club, type ClubReward } from "@/lib/clubs";
 import { cn } from "@/lib/utils";
+import { SCREEN_MAX_IMAGES } from "@/scene/types";
 import { SplitDialogContent } from "@/components/IntroVideoDialog";
 import { RewardConfetti } from "@/components/pass/RewardConfetti";
 import { Button } from "@/components/ui/button";
@@ -16,24 +15,41 @@ import { Input } from "@/components/ui/input";
 import { BlockLoader, ErrorMark, PixelArrow, PixelCheck } from "@/components/ui/pixel-icon";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
+const Preview = lazy(() => import("@/components/three/BuildingPreview").then((module) => ({ default: module.BuildingPreview })));
+
 type View = "loading" | "error" | "login" | "gate" | "list" | "offer" | "switch" | "mine" | "won";
 /** Logado viu o próprio time e decidiu: fechar aqui consome a escolha guardada do visitante. */
 const DECIDED: readonly View[] = ["list", "offer", "switch", "mine", "won"];
 
 /** As imagens do telão: a própria recompensa, sem texto explicando. */
-function ClubImages({ club, animate = false }: { club: Club; animate?: boolean }) {
-  const reducedMotion = useReducedMotion();
+function ClubImages({ club }: { club: Club }) {
   return (
     <ul aria-label={`Imagens do telão: ${club.name}`} className="grid grid-cols-3 gap-2 sm:gap-3">
-      {clubImages(club).map((image, index) => (
-        <m.li key={image.key} className="aspect-square pixel pixel-thin bg-tinta p-1.5"
-          initial={animate && (reducedMotion ? { opacity: 0 } : { opacity: 0, y: 24, scale: 0.94 })}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={reducedMotion ? { duration: 0.15 } : { type: "spring", stiffness: 240, damping: 20, delay: index * 0.08 }}>
+      {clubImages(club).map((image) => (
+        <li key={image.key} className="aspect-square pixel pixel-thin bg-tinta p-1.5">
           <img src={image.url} alt={image.label} width={256} height={256} decoding="async" className="size-full object-contain" />
-        </m.li>
+        </li>
       ))}
     </ul>
+  );
+}
+
+/**
+ * Exemplo de uso: o edifício do usuário (ou um padrão) com o telão passando as imagens do time, parado e
+ * virado pro telão. Sem WebGL: a grade (`has-[ul]` solta a altura).
+ */
+function ClubExample({ club, reward }: { club: Club; reward: ClubReward }) {
+  const customization = useMemo(() => ({
+    ...reward.look,
+    screenImages: clubImages(club).slice(0, SCREEN_MAX_IMAGES).map((image) => image.key),
+    screenLabel: "name" as const,
+  }), [club, reward.look]);
+  return (
+    <div className="h-60 has-[ul]:h-auto sm:h-64">
+      <Suspense fallback={<div role="status" className="grid h-full place-items-center bg-tinta text-papel"><BlockLoader /><span className="sr-only">Carregando exemplo</span></div>}>
+        <Preview customization={customization} textureSettings={reward.textureSettings} still fallback={<ClubImages club={club} />} />
+      </Suspense>
+    </div>
   );
 }
 
@@ -81,10 +97,11 @@ function ErrorLine({ children }: { children: ReactNode }) {
  * aparece aqui mesmo, com a recompensa ao lado (desktop) ou antes (mobile); entrou, grava sozinho.
  * Login fora daqui: AuthMenu reabre com `claim`. Uma troca depois da escolha: usada, o botão some.
  * Já tem time: link de outro time pede confirmação da troca (atual → novo); mesmo time mostra que já
- * é dele, com atalho para as personalizações. Times e imagens vêm do catálogo (admin em /dale/times);
- * evento desligado fecha sem aparecer. Montado sob demanda (lazy) pelo AuthMenu.
+ * é dele. Conquista e "já é seu time" mostram o exemplo no telão e levam até ele (`reward`). Times e
+ * imagens vêm do catálogo (admin em /dale/times); evento desligado fecha sem aparecer. Montado sob
+ * demanda (lazy) pelo AuthMenu.
  */
-export default function ClubEventDialog({ initialClub, startPicking = false, claim = false, loginPanel, gate, onChosen, onViewMine, onClose }: {
+export default function ClubEventDialog({ initialClub, startPicking = false, claim = false, loginPanel, gate, onChosen, reward, onClose }: {
   /** Slug do link; ausente, desconhecido ou time inativo: lista (sem time) ou o time atual. */
   initialClub: string | null;
   /** Abre direto na lista (Trocar time no telão). */
@@ -97,14 +114,13 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
   gate?: ReactNode;
   /** Escolha gravada: editor passa os telões montados por `remap` (mesma posição no time novo). */
   onChosen: (remap: (keys: readonly string[]) => string[]) => void;
-  /** Ver personalizações: fecha o modal e abre o menu da conta na aba Personalizações. */
-  onViewMine: () => void;
+  /** Exemplo e destino da recompensa (Montar telão, Erguer edifício ou Voltar ao telão). */
+  reward: ClubReward;
   onClose: () => void;
 }) {
   const { user, isLoading } = useAuth();
   const catalog = useClubCatalog();
   const mine = useMyClub(user?.id);
-  const reducedMotion = useReducedMotion();
   const isMobile = useIsMobile();
   const [candidateSlug, setCandidateSlug] = useState(initialClub);
   const [picking, setPicking] = useState(startPicking);
@@ -187,6 +203,11 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
     onClose();
   }
 
+  function goToReward() {
+    settlePending();
+    reward.onUse();
+  }
+
   function pick(club: Club) {
     setCandidateSlug(club.slug);
     setPicking(false);
@@ -203,13 +224,14 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
 
   const results = view === "list" ? searchClubs(clubs, query) : [];
   const shown = view === "offer" || view === "switch" ? candidate! : current!;
+  const rewardText = reward.action === "build" ? "Erga um edifício para exibir o time no telão." : "Imagens do time para o telão do seu edifício.";
 
   // Catálogo carregando (ou evento desligado, fechando): nada na tela, sem piscar o modal.
   // O editor segue segurando os outros modais enquanto o evento está aberto.
   if ((!catalog.catalog && !catalog.error) || eventOff) return null;
 
   return (
-    <LazyMotion features={domAnimation} strict>
+    <>
       <Dialog open onOpenChange={(open) => { if (!open && !saving) close(); }}>
         {view === "login" && !isMobile ? (
           // Desktop: moldura do vídeo de apresentação, com a recompensa no lugar do vídeo.
@@ -221,7 +243,6 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
                 <div aria-hidden className="h-1.5 bg-ambar" />
                 <div className="my-auto space-y-6 p-7">
                   <ClubReward club={candidate!} dialog={false} />
-                  <Button className="w-full" variant="outline" onClick={openList}>Escolher outro time</Button>
                 </div>
               </div>
             }
@@ -234,7 +255,8 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
             onEscapeKeyDown={(event) => { if (saving) event.preventDefault(); }}
             onInteractOutside={(event) => { if (saving) event.preventDefault(); }}
           >
-            {view === "won" && !reducedMotion && <RewardConfetti />}
+            {/* Confete some sozinho com movimento reduzido. */}
+            {view === "won" && <RewardConfetti />}
             <div aria-hidden className="h-1.5 bg-ambar" />
             <div className="space-y-6 px-5 pt-9 pb-5 sm:px-7 sm:pb-6">
               {(view === "loading" || autoClaim) && <div role="status" className="grid min-h-48 place-items-center">
@@ -253,7 +275,6 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
                 <ClubReward club={candidate!} dialog />
                 <div className="space-y-2">
                   <Button className="w-full" size="lg" onClick={() => setLoginOpen(true)}>Entrar</Button>
-                  <Button className="w-full" variant="ghost" onClick={openList}>Escolher outro time</Button>
                 </div>
               </>)}
   
@@ -325,22 +346,25 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
   
               {view === "won" && <>
                 <div className="text-center">
-                  <DialogTitle className="text-[28px] sm:text-[34px]">Imagens liberadas</DialogTitle>
-                  <DialogDescription className="mt-2">Use no telão do seu edifício.</DialogDescription>
+                  <DialogTitle className="text-[28px] sm:text-[34px]">Você ganhou!</DialogTitle>
+                  <DialogDescription className="mt-2">{rewardText}</DialogDescription>
                 </div>
-                <ClubImages club={shown} animate />
-                <Button className="w-full" size="lg" variant="reward" onClick={close}>Continuar</Button>
+                <ClubExample club={shown} reward={reward} />
+                <div className="space-y-2">
+                  <Button className="w-full" size="lg" variant="reward" onClick={goToReward}>{reward.label}</Button>
+                  {reward.action !== "back" && <Button className="w-full" variant="ghost" onClick={close}>Agora não</Button>}
+                </div>
               </>}
-  
+
               {view === "mine" && <>
                 <div className="text-center">
                   <DialogTitle className="text-[28px] sm:text-[32px]">{shown.name} já é seu time</DialogTitle>
-                  <DialogDescription className="mt-2">As imagens já estão nas suas personalizações.</DialogDescription>
+                  <DialogDescription className="mt-2">{rewardText}</DialogDescription>
                 </div>
-                <ClubImages club={shown} />
+                <ClubExample club={shown} reward={reward} />
                 {error && <ErrorLine>{error}</ErrorLine>}
                 <div className="space-y-2">
-                  <Button className="w-full" size="lg" onClick={() => { settlePending(); onViewMine(); }}>Ver personalizações</Button>
+                  <Button className="w-full" size="lg" onClick={goToReward}>{reward.label}</Button>
                   {mine.canChange && <Button className="w-full" variant="ghost" onClick={openList}>Trocar time</Button>}
                 </div>
               </>}
@@ -348,6 +372,6 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
           </DialogContent>
         )}
       </Dialog>
-    </LazyMotion>
+    </>
   );
 }

@@ -12,6 +12,7 @@ const bundle = await build({
   stdin: { contents: `import { createElement } from 'react';
     import { renderToStaticMarkup } from 'react-dom/server';
     import { BuildingCustomizer } from './src/components/customization/BuildingCustomizer';
+    export { BuildingCustomizer };
     export const render = (props) => renderToStaticMarkup(createElement(BuildingCustomizer, props));`, resolveDir: process.cwd() },
   bundle: true, format: "cjs", platform: "node", packages: "external", jsx: "automatic", write: false,
   plugins: [{ name: "skip-webgl-and-images", setup(api) {
@@ -101,6 +102,114 @@ assert.doesNotMatch(noNickname, /value="nickname"/, "Apelido oferecido para time
 assert.match(noNickname, /checked="" value="name"/, "Apelido que o time não tem não caiu no nome");
 console.log("Telão: aba por time do catálogo, imagens, teto, ordem, troca de time, lado, faixa do nome, remover, trocar e evento desligado OK.");
 
+// Categoria inicial (Telão da recompensa do time). SSR não roda layout effect: o personalizador roda como
+// função, com hooks mínimos (estado, refs, layout effect depois do render, MotionValue que avisa o `step`
+// como o motion). Aba ativa = valor do Tabs.Root; `animate` = deslize.
+const nativeRequire = createRequire(import.meta.url);
+const React = nativeRequire("react");
+const { Tabs } = nativeRequire("radix-ui");
+let hooks;
+const live = (names) => Object.fromEntries(names.map((name) => [name, (...args) => hooks[name](...args)]));
+const stubbed = { exports: {} };
+new Function("require", "module", "exports", "document", "ResizeObserver", bundle.outputFiles[0].text)((name) => {
+  if (name === "react") return { ...React, ...live(["useState", "useRef", "useEffect", "useLayoutEffect", "useEffectEvent", "useId"]) };
+  if (name === "motion/react") return { ...nativeRequire(name), ...live(["animate", "useMotionValue", "useMotionValueEvent", "useReducedMotion"]) };
+  return nativeRequire(name);
+}, stubbed, stubbed.exports, { fonts: undefined }, class { observe() {} disconnect() {} });
+const findAll = (node, predicate) => {
+  if (Array.isArray(node)) return node.flatMap((child) => findAll(child, predicate));
+  if (!React.isValidElement(node)) return [];
+  return [...(predicate(node) ? [node] : []), ...findAll(node.props.children, predicate)];
+};
+function mountCustomizer(props) {
+  const slots = [];
+  const effects = [];
+  const animations = [];
+  let cursor = 0;
+  let dirty = false;
+  const slot = (create) => { const index = cursor++; if (!(index in slots)) slots[index] = create(); return slots[index]; };
+  hooks = {
+    useState(initial) {
+      const state = slot(() => ({ value: initial }));
+      return [state.value, (next) => {
+        const value = typeof next === "function" ? next(state.value) : next;
+        if (!Object.is(value, state.value)) { state.value = value; dirty = true; }
+      }];
+    },
+    useRef: (initial) => slot(() => ({ current: initial })),
+    useEffect() {},
+    useLayoutEffect(effect, deps) {
+      const state = slot(() => ({ deps: null, cleanup: null }));
+      if (state.deps && deps.every((dep, index) => Object.is(dep, state.deps[index]))) return;
+      effects.push(() => { state.cleanup?.(); state.deps = deps; state.cleanup = effect(); });
+    },
+    useEffectEvent: (fn) => fn,
+    useId: () => "id",
+    useReducedMotion: () => false,
+    useMotionValue: (initial) => slot(() => {
+      let value = initial;
+      const listeners = new Set();
+      const set = (next) => { value = next; listeners.forEach((listener) => listener(next)); };
+      return { get: () => value, set, jump: set, on: (_, listener) => { listeners.add(listener); return () => listeners.delete(listener); } };
+    }),
+    useMotionValueEvent(value, event, callback) {
+      const state = slot(() => { const state = {}; value.on(event, (next) => state.callback(next)); return state; });
+      state.callback = callback;
+    },
+    animate(value, to) {
+      animations.push(to);
+      if (!Array.isArray(to)) value.set(to);
+      return { stop() {} };
+    },
+  };
+  const ui = {
+    animations,
+    render(next = {}) {
+      Object.assign(props, next);
+      for (let pass = 0; pass < 5; pass++) {
+        cursor = 0;
+        dirty = false;
+        ui.tree = stubbed.exports.BuildingCustomizer(props);
+        effects.splice(0).forEach((run) => run());
+        if (!dirty) return ui;
+      }
+      assert.fail("Personalizador não estabilizou");
+    },
+    root: () => findAll(ui.tree, (node) => node.type === Tabs.Root)[0],
+    active: () => ui.root().props.value,
+  };
+  return ui.render();
+}
+const opening = (extra) => mountCustomizer({ ...props, club: "gremio", initialCategory: "screen", ...extra });
+let ui = opening();
+assert.equal(ui.active(), "screen", "Recompensa do time não abriu no Telão");
+assert.deepEqual(ui.animations, [], "Abriu no Telão deslizando pelas categorias");
+assert.equal(mountCustomizer({ ...props, club: "gremio" }).active(), "shape", "Sem pedido, abre em Formato");
+assert.equal(opening({ club: null }).active(), "shape", "Sem time, pedido do Telão tirou de Formato");
+assert.equal(opening({ initialCategory: "nao-existe" }).active(), "shape", "Categoria inexistente mudou a aba");
+// Catálogo do time chega depois: abre no Telão quando ele aparece; uma vez só (escolha do usuário fica).
+globalThis.clubCatalog = null;
+ui = opening();
+assert.equal(ui.active(), "shape", "Telão antes do catálogo do time");
+globalThis.clubCatalog = clubCatalog;
+assert.equal(ui.render().active(), "screen", "Catálogo do time chegou depois e não abriu no Telão");
+assert.deepEqual(ui.animations, []);
+ui.root().props.onValueChange("color");
+assert.equal(ui.render().active(), "color");
+globalThis.clubCatalog = { ...clubCatalog };
+assert.equal(ui.render().active(), "color", "Catálogo relido voltou ao Telão (pedido vale uma vez)");
+globalThis.clubCatalog = clubCatalog;
+// Time da conta chega depois (useMyClub carregando).
+ui = opening({ club: null });
+assert.equal(ui.render({ club: "gremio" }).active(), "screen", "Time chegou depois e não abriu no Telão");
+// Catálogo de personalização chega depois do time: antes dele o anel só teria o Telão (índice 0); não
+// aplica ali, aplica quando as outras categorias chegam.
+ui = opening({ catalog: null });
+assert.equal(ui.root(), undefined, "Abas antes do catálogo de personalização");
+assert.equal(ui.render({ catalog }).active(), "screen", "Catálogo de personalização chegou depois e não abriu no Telão");
+assert.deepEqual(ui.animations, []);
+console.log("Categoria inicial: Telão direto (sem deslize), catálogos/time chegando depois, uma vez só, sem time e inexistente ficam em Formato OK.");
+
 // Executa a seleção real: bloqueado não emite patch; disponível atualiza só o campo escolhido.
 const source = await readFile(new URL("../src/components/customization/BuildingCustomizer.tsx", import.meta.url), "utf8");
 const ast = ts.createSourceFile("BuildingCustomizer.tsx", source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.TSX);
@@ -184,7 +293,7 @@ const mocks = {
   window: { devicePixelRatio: 2, matchMedia: () => ({ matches: true }) },
   document: { hidden: false },
   containerRef: { current: { appendChild() {}, clientWidth: 400, clientHeight: 400 } },
-  runtimeRef, initFacadeTextureLoader() {}, setError() { assert.fail("Contexto simulado deveria abrir"); },
+  runtimeRef, stillRef: { current: false }, initFacadeTextureLoader() {}, setError() { assert.fail("Contexto simulado deveria abrir"); },
   requestAnimationFrame(callback) { frame = callback; return 1; },
   cancelAnimationFrame() { counts.canceled += 1; },
   useEffect(callback) { cleanup = callback(); },
@@ -227,4 +336,12 @@ assert.equal(counts.render, 5, "Holograma/troca do telão deixou de animar");
 cleanup();
 assert.equal(runtimeRef.current, null);
 assert.deepEqual(counts, { render: 5, renderer: 1, context: 1, controls: 1, observers: 2, view: 1, canceled: 1 });
-console.log("Prévia: câmera limitada ao horizonte, zoom preservado, pausa e liberação de recursos OK.");
+// `still` (exemplo da recompensa do time, lido na montagem): sem giro e arrasto vertical rola o modal.
+for (const still of [false, true]) {
+  vm.runInNewContext(ts.transpileModule(effect.getText(previewAst), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText,
+    { ...mocks, stillRef: { current: still }, window: { ...mocks.window, matchMedia: () => ({ matches: false }) } });
+  assert.equal(runtimeRef.current.controls.autoRotate, !still, still ? "Exemplo do telão girando" : "Prévia parou de girar");
+  assert.match(runtimeRef.current.renderer.domElement.style.cssText, still ? /touch-action:pan-y/ : /touch-action:none/, "Toque da prévia");
+  cleanup();
+}
+console.log("Prévia: câmera limitada ao horizonte, zoom preservado, pausa, liberação de recursos e prévia parada (still) OK.");

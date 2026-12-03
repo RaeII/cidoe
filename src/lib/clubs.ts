@@ -1,8 +1,25 @@
 import type { ClubCatalogEntry } from "@/api/club/club.routes";
 import { normalizeSearch } from "@/lib/citySearch";
+import type { BuildingCustomization, TextureSettings } from "@/scene/types";
 
 /** Time do evento, vindo do catálogo da API (`GET /club/catalog`, admin em /dale/times). */
 export type Club = ClubCatalogEntry;
+
+/**
+ * Onde a recompensa do time é usada (editor decide): `back` = editor já aberto no telão (Trocar time),
+ * `screen` = edifício próprio no Telão, `build` = sem edifício, contribuição primeiro.
+ */
+export type ClubRewardAction = "back" | "screen" | "build";
+export type ClubReward = {
+  action: ClubRewardAction;
+  /** Nome do botão: Voltar ao telão, Montar telão ou Erguer edifício. */
+  label: string;
+  /** Aparência do edifício alvo (padrão sem edifício): base do exemplo com o telão. */
+  look: BuildingCustomization;
+  textureSettings: TextureSettings;
+  /** Fecha o evento e leva ao destino. */
+  onUse: () => void;
+};
 
 /** Slug do link (`?time=`) ou da API → time; desconhecido/vazio → null. Inativo volta (quem torce mantém). */
 export function findClub(clubs: readonly Club[], slug: string | null | undefined): Club | null {

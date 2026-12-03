@@ -17,14 +17,26 @@ Menu **Evento dos times** → `/dale/times`. Página `src/pages/admin/Clubs.tsx`
 
 - Switch **Ligado/Desligado** → `PUT /admin/club-event`. Desligado: link `?time=` não abre (modal fecha sem aparecer e limpa a URL), ninguém escolhe/troca (`403` no back), **Trocar time** some do telão. Quem já tem time mantém as imagens.
 - Números: **Participantes** (com time), **Trocas usadas**, **Na lista** (ativo **e** com imagem = o que o público vê). Celular: uma linha por número.
-- **Copiar link da lista**: `https://cidoe.com.br/?time=` (sem time → lista).
+- **Copiar link da lista**: `<origem>/?time=` (sem time → lista). Origem = `window.location.origin` da aba: local copia link local, produção copia `https://cidoe.com.br`.
 
 ## Card Times
 
 - Todos os times (inativos e sem imagem inclusive), ordem alfabética pt-BR. Busca instantânea por nome ou slug (sem acento).
-- Linha: miniatura da 1ª imagem, nome, `slug · N torcedores · N imagens`, badges **Ativo/Inativo** + **Sem imagem** (fora do público). Switch ativa/desativa na hora. Ícones: copiar link (`?time=<slug>`, `SITE_URL`), editar, excluir.
+- Linha: miniatura da 1ª imagem, nome, `slug · N torcedores · N imagens`, badges **Ativo/Inativo** + **Sem imagem** (fora do público). Switch ativa/desativa na hora. Ícones: copiar link (`<origem>/?time=<slug>`, origem da aba), editar, excluir.
 - **Excluir**: confirmação com nome e torcedores ("N torcedores ficam sem time"). Back limpa telões na transação; torcedor volta a escolher com troca zerada. Recarrega números.
 - Desativar × excluir: desativar só tira da lista/link (quem torce mantém, imagens seguem públicas no telão). Tirar imagem do ar = remover imagem ou excluir time.
+
+## Abas Times | Torcedores
+
+Abaixo do card Evento, Radix `Tabs` com utilitário `tab` (`TAB` no arquivo). **Times** = card Times abaixo. **Torcedores** = componente `Fans` (mesmo arquivo); monta ao abrir a aba, então sempre busca fresco.
+
+## Aba Torcedores
+
+- Lista quem tem time → `GET /admin/club-event/fans` (`listClubFans`), escolha/troca mais recente primeiro, 30 por página (Anterior/Próxima + `página/total`). Busca (Enter ou **Buscar**) casa nome, username, e-mail ou time.
+- Linha: nome (sem nome → `@username`), `@username · e-mail` em mono, badge do time + **Trocou** (troca usada).
+- Lixeira → confirmação "Tirar o time de <pessoa> (<time>)?" → **Remover time** → `DELETE /admin/club-event/fans/:id` (`removeUserClub`). Feito para teste: refazer a 1ª escolha.
+- Back, em transação: apaga a linha de `user_club` (troca zerada, volta a escolher do zero) e esvazia `screenImages` de todos os edifícios da pessoa (sem time nenhuma chave vale). Já sem time → `404`.
+- Sucesso: "<pessoa> está sem time.", lista e números do evento recarregam (último da página recua uma). Usuário logado vê o efeito ao recarregar o app.
 
 ## Editor de time (dialog)
 
@@ -39,7 +51,7 @@ Menu **Evento dos times** → `/dale/times`. Página `src/pages/admin/Clubs.tsx`
 
 ## API
 
-`src/api/admin/admin.routes.ts`: `getClubEvent`, `setClubEventActive`, `createClub`, `updateClub`, `deleteClub`, `addClubImage`, `replaceClubImage`, `deleteClubImage` → `/admin/club-event`. Tipos `AdminClub`, `AdminClubImage`, `ClubEventOverview`, `CreateClubInput`, `ClubImageInput` em `admin.types.ts`. Mutação devolve o time atualizado → lista atualiza sem recarregar.
+`src/api/admin/admin.routes.ts`: `getClubEvent`, `setClubEventActive`, `createClub`, `updateClub`, `deleteClub`, `listClubFans`, `removeUserClub`, `addClubImage`, `replaceClubImage`, `deleteClubImage` → `/admin/club-event`. Tipos `AdminClub`, `AdminClubImage`, `AdminClubFan`, `ClubFanPage`, `ClubEventOverview`, `CreateClubInput`, `ClubImageInput` em `admin.types.ts`. Mutação devolve o time atualizado → lista atualiza sem recarregar.
 
 Cópia: `copyText` (`src/lib/clipboard.ts`, também no `SharePanel`): Clipboard API, fallback textarea (HTTP em IP da rede local).
 
@@ -48,4 +60,4 @@ Cópia: `copyText` (`src/lib/clipboard.ts`, também no `SharePanel`): Clipboard 
 
 ## Verificação
 
-`node scripts/check-admin-clubs-ui.mjs` (dev server + Chrome; API do painel simulada com as regras do back; `MOBILE=1`, `SHOTS=pasta`): números, menu, liga/desliga, busca, copiar link (área de transferência real), ativar/desativar, criar com slug sugerido e slug inválido, várias imagens (PNG 600×300 sai 256×256 + 96×96 WebP), trocar, remover com confirmação, arquivo falso barrado no navegador, apelido (aparado, editado, removido), renomear, excluir com aviso de torcedores, sem rolagem lateral, console limpo. `node scripts/check-club-event.mjs` confere slug, key do telão e teto de imagens iguais ao back.
+`node scripts/check-admin-clubs-ui.mjs` (dev server + Chrome; API do painel simulada com as regras do back; `MOBILE=1`, `SHOTS=pasta`): números, menu, liga/desliga, busca, copiar link (área de transferência real), ativar/desativar, criar com slug sugerido e slug inválido, várias imagens (PNG 600×300 sai 256×256 + 96×96 WebP), trocar, remover com confirmação, arquivo falso barrado no navegador, apelido (aparado, editado, removido), renomear, excluir com aviso de torcedores, aba Torcedores (lista, selo Trocou, busca, cancelar, remover, números recarregados), sem rolagem lateral, console limpo. `node scripts/check-club-event.mjs` confere slug, key do telão e teto de imagens iguais ao back.

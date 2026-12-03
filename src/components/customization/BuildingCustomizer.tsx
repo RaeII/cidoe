@@ -111,7 +111,7 @@ function OptionCard({ category, option, selected, onSelect }: {
 }
 
 /** Editor de aparência reutilizável: catálogo e persistência pertencem ao chamador. */
-export function BuildingCustomizer({ catalog, customization, textureSettings, onChange, onBusyChange, side = false, club = null, onChangeClub }: {
+export function BuildingCustomizer({ catalog, customization, textureSettings, onChange, onBusyChange, side = false, club = null, onChangeClub, initialCategory }: {
   catalog: CustomizationCatalog | null;
   customization: BuildingCustomization;
   textureSettings: TextureSettings;
@@ -123,6 +123,8 @@ export function BuildingCustomizer({ catalog, customization, textureSettings, on
   club?: string | null;
   /** Presente enquanto a troca única de time está disponível. */
   onChangeClub?: () => void;
+  /** Categoria aberta ao entrar (ex.: `screen` vindo da recompensa do time). */
+  initialCategory?: string;
 }) {
   const [imageBusy, setImageBusy] = useState(false);
   const [imageError, setImageError] = useState<string | null>(null);
@@ -131,8 +133,9 @@ export function BuildingCustomizer({ catalog, customization, textureSettings, on
   // então arrastar qualquer um move os dois juntos. Inteiro mais próximo = categoria ativa.
   const pos = useMotionValue(0);
   const [step, setStep] = useState(0);
-  // Dica de gesto (balão + setas piscando) até o primeiro uso da barra ou dos painéis.
-  const [hinted, setHinted] = useState(false);
+  // Dica de gesto (balão + setas piscando) até o primeiro uso da barra ou dos painéis. Atalho direto numa
+  // categoria (recompensa do time) dispensa: o balão cobriria o fim do painel.
+  const [hinted, setHinted] = useState(initialCategory !== undefined);
   const target = useRef(0);
   const settling = useRef<AnimationPlaybackControls | null>(null);
   const drag = useRef<Drag | null>(null);
@@ -160,6 +163,16 @@ export function BuildingCustomizer({ catalog, customization, textureSettings, on
   const ids = useId();
   const count = tabs.length;
   const active = count ? mod(step, count) : 0;
+  // Entra direto na categoria pedida, sem deslizar; uma vez, quando ela existir. Só com o catálogo: antes dele
+  // as categorias da frente ainda não estão no anel e o índice mudaria depois.
+  const initialIndex = initialCategory && catalog ? tabs.findIndex((item) => item.key === initialCategory) : -1;
+  const opened = useRef(false);
+  useLayoutEffect(() => {
+    if (opened.current || initialIndex < 0) return;
+    opened.current = true;
+    target.current = initialIndex;
+    pos.jump(initialIndex);
+  }, [initialIndex, pos]);
 
   // Estilo direto no DOM a cada quadro, sem re-render. Nomes medidos: espaço fixo entre eles, não entre
   // centros. Ativa no centro, 14% maior; vizinhas menores, mais baixas e com seta para fora; telas

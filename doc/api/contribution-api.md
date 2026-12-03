@@ -19,14 +19,14 @@ tags: [cidoe, api, beta]
 
 ## Interface
 
-`ContributeDialog`: formulário → pagamento simulado → confirmação. Exige login antes de confirmar. ONG/cidade selecionadas nos catálogos existentes; aumentar mantém cidade. Sem QR, Copia e Cola, recebedor, consulta periódica ou retomada de cobrança no backend.
+`ContributeDialog`: ONG → Valor → Confirmação → Pagamento de teste → Concluído ([[html-components#ContributeDialog.tsx]]). Login exigido na Confirmação. ONG do catálogo + perfil público (`fetchOngs`; sem API, só nome e logo → [[html-components#Dados da ONG]]), cidade do catálogo (`CityCombobox`); aumentar mantém cidade. QR e recebedor só de exemplo (`SimQr`, nome da ONG em maiúsculas); sem Copia e Cola, consulta periódica ou cobrança no backend.
 
-`Flow` em memória, associado a `userId`. Fechar confirmação libera nova simulação; fechar etapa de pagamento preserva somente essa etapa em memória. Reload preserva edifícios confirmados, não pagamento pendente. Falha de armazenamento mantém etapa de pagamento e exibe erro; não confirma criação.
+`Draft` em memória (`useState`), marcado com `owner` = conta: outra conta ou logout zera; visitante que entra no meio segue. Fechar guarda o fluxo; fechar no Concluído zera. Reload preserva edifícios pagos, não fluxo em andamento. **Simular pagamento** chama `simulateContribution` uma vez; falha de armazenamento mantém etapa de pagamento e exibe erro no rodapé; não confirma criação.
 
 `BuildingProfileForm` conserva limites de nome/descrição, validação e redimensionamento de imagem. Erro local exibido no formulário; dados de perfil da conta continuam usando API real de usuário.
 
 ## Verificação
 
-`node scripts/check-contribution.mjs`: centavos/máscara, transição local, falha de armazenamento e ausência de sessão. `node scripts/check-prelaunch.mjs`: criação/aumento, isolamento, reload, perfil/aparência e nenhuma mutação HTTP.
+`node scripts/check-contribution.mjs`: máscara/colagem/mínimo do valor + `useContribution` (pagamento único, falha local, fechar/zerar, troca de conta, 1/3 edifícios). `node scripts/check-contribute-ui.mjs`: modal no Chrome headless, desktop e celular (dev server + API). `node scripts/check-prelaunch.mjs`: criação/aumento, isolamento, reload, perfil/aparência e nenhuma mutação HTTP.
 
 Relacionado: [[index#Pré-lançamento]], [[donation-api]], [[html-components]].

@@ -13,10 +13,10 @@ aliases:
 
 # Usuários
 
-Página admin (`/dale/usuarios`) pra **visualizar e administrar as contas da aplicação**: busca, paginação, dar/tirar admin e excluir. Base de UI em [[componentes-html]]; auth e shell em [[area-admin]].
+Página admin (`/dale/usuarios`) pra **visualizar e administrar as contas da aplicação**: busca, paginação, dar/tirar admin, remover doações e excluir. Base de UI em [[componentes-html]]; auth e shell em [[area-admin]].
 
 > [!info] Backend
-> Front só chama rota existente: `GET /api/admin/users` (paginado + `?search=`), `PUT /api/admin/users/:id` com `{ is_admin }` e `DELETE /api/admin/users/:id`. Todas exigem sessão admin (`token_admin` + `adminGuard`). Detalhe: `cidoa-back/doc/modulos/usuarios/usuarios.md`.
+> Front só chama rota existente: `GET /api/admin/users` (paginado + `?search=`), `PUT /api/admin/users/:id` com `{ is_admin }`, `DELETE /api/admin/users/:id/donations` e `DELETE /api/admin/users/:id`. Todas exigem sessão admin (`token_admin` + `adminGuard`). Detalhe: `cidoa-back/doc/modulos/usuarios/usuarios.md`.
 
 ---
 
@@ -88,6 +88,14 @@ Enquanto a promoção está em voo, o gatilho vira `Loader2` e fica desabilitado
 
 ---
 
+## Remover doações
+
+Menu ⋮ → **Remover doações**. Mesmo `Dialog` da exclusão, escopo `donations` (`Remover doações de @username?`). Confirmar → `deleteUserDonations(id)` → `DELETE /admin/users/:id/donations`.
+
+Apaga todas as doações da conta; edifícios somem da cena. Conta, conquistas, personalização e indicações ficam. Uso: deixar conta real sem edifício pra testar. Sucesso fecha e avisa inline quantas saíram; lista não recarrega (não mostra doações). Erro mantém diálogo aberto com motivo.
+
+---
+
 ## Excluir usuário
 
 `Dialog` de confirmação nomeando quem vai embora (`Excluir @username?`) antes de qualquer chamada. Confirmar dispara `deleteUser(id)` → `DELETE /admin/users/:id`.
@@ -112,6 +120,7 @@ Erro (ex.: `403`) mantém o diálogo aberto com o motivo. Sucesso fecha, avisa i
 | --- | --- | --- |
 | `listUsers({ search?, page?, limit? })` | `GET /admin/users` | `UserPage` — `{ data: User[], pagination }` |
 | `setUserAdmin(id, isAdmin)` | `PUT /admin/users/:id` | `User` atualizado |
+| `deleteUserDonations(id)` | `DELETE /admin/users/:id/donations` | `{ deleted }` — conta fica |
 | `deleteUser(id)` | `DELETE /admin/users/:id` | Nada — exclui a conta e todos os dados dela |
 
 `src/api/user/user.routes.ts` fica só com sessão da cena (cookie `token_access`):

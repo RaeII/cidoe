@@ -4,21 +4,28 @@
 // Objetivo:
 // 1. Evento: abre `?time=gremio` como visitante → "Grêmio é seu time?" → lista e volta → "Sim" guarda
 //    a escolha (localStorage) → login com a recompensa (desktop ao lado; mobile antes, com Entrar) →
-//    entra por código dentro do modal → grava sozinho → conquista → Continuar tira `?time` da URL.
-//    Nenhum outro modal abre por cima (onboarding do 1º login espera).
+//    entra por código dentro do modal → grava sozinho → conquista (conta sem edifício: exemplo no telão,
+//    "Erguer edifício" + texto de erguer, "Agora não") → Agora não tira `?time` da URL. Nenhum outro
+//    modal abre por cima (onboarding do 1º login espera).
 // 1b. Escolhe, fecha o modal (escolha fica) e entra depois pelo "Entrar" do topo: resgate abre sozinho
-//    → conquista; onboarding só depois, sem piscar antes.
+//    → conquista → Erguer edifício abre a contribuição → simula → passo final "Montar telão" → editor
+//    na aba Telão do edifício novo (escolhe uma imagem, grava na key dele) → Concluir volta ao card do
+//    edifício → fecha o card → onboarding só agora, sem piscar antes.
 // 2. Telão: seleciona um edifício (fibra do React: clique na cena não funciona headless), abre
 //    "Editar edifício", aba Telão só com as 3 imagens do Grêmio, escolhe 2, o lado Direita e o apelido
 //    na faixa do nome. Confere gravação (ordem, lado e faixa), uma troca do ciclo e console sem erro.
 // 3. Trocar time pelo telão: modal por cima do editor → Flamengo → "Deseja trocar seu time?" (Grêmio →
-//    Flamengo) → telão montado vira as mesmas posições do Flamengo, aba mostra Flamengo e a troca some.
-// 4. Link do próprio time: "Flamengo já é seu time" → Ver personalizações abre o menu da conta na aba
-//    Personalizações com as imagens do time.
+//    Flamengo) → conquista com "Voltar ao telão" e sem "Agora não" → fecha e o editor segue no Telão →
+//    telões montados viram as mesmas posições do Flamengo, aba mostra Flamengo e a troca some.
+// 4. Link do próprio time: "Flamengo já é seu time" com o exemplo e "Montar telão" (tem edifício) →
+//    editor na aba Telão do edifício próprio (telão dele migrado pro Flamengo) → Concluir → card.
+// 4b. Menu da conta, aba Personalizações: "Seu time: Flamengo" com as imagens e "Montar telão" → menu
+//    fecha e o editor abre no Telão do edifício próprio → Concluir → card.
 // 5. Evento desligado pelo admin: `?time=` não abre nada e sai da URL.
 // Sessão, login, `/club/me`, catálogo do evento e imagens dos times simulados por interceptação
 // (Fetch do CDP; imagem = scripts/fixtures/telao.webp): não cria conta nem manda e-mail; snapshot e
-// catálogo de personalização vêm da API real. Câmera e confete: conferir nas telas (SHOTS).
+// catálogo de personalização vêm da API real; contribuição é a simulação local do pré-lançamento
+// (conta com cidade no perfil; ONG do snapshot). Câmera e confete: conferir nas telas (SHOTS).
 //
 // Precisa: dev server (http://localhost:5173) + API e Google Chrome. Variáveis: URL, CHROME, ID
 // (edifício; padrão = maior seed do pré-lançamento), MOBILE=1 (390×844 com toque: editor vira modal
@@ -105,7 +112,7 @@ const ACTIVE_CLUBS = CLUBS.filter((club) => club.isActive).length;
 const IMAGE = readFileSync(new globalThis.URL("./fixtures/telao.webp", import.meta.url));
 const user = () => ({
   id: 4242, username: "torcedor", name: "Torcedor Teste", profile_image: null, email: "torcedor@cidoe.test",
-  is_active: true, is_admin: false, city: null, discovery_source: null, discovery_source_other: null,
+  is_active: true, is_admin: false, city: { id: 3550308, name: "São Paulo", uf: "SP" }, discovery_source: null, discovery_source_other: null,
   onboarding_completed_at: api.onboarded ? now : null, terms_version: "2026-10-25", terms_accepted_at: now,
   last_login_at: now, created_at: now, updated_at: now,
 });
@@ -206,6 +213,34 @@ async function loginByCode() {
   await waitFor(`document.querySelector("#auth-code")?.value === "123456"`, "código (dev) preenchido");
   await clickText("Continuar");
 }
+const REWARD_BUILD = "Erga um edifício para exibir o time no telão.";
+const REWARD_SCREEN = "Imagens do time para o telão do seu edifício.";
+const buttonTexts = (scope = top) => evaluate(`[...${scope}.querySelectorAll("button")].map((b) => b.textContent.trim()).filter(Boolean)`);
+const examples = [];
+/** Conquista / já é seu time: texto, destino, "Agora não" só fora do editor, exemplo no telão (prévia 3D ou grade). */
+async function checkReward(label, description, later, step) {
+  await waitFor(`[...${top}.querySelectorAll("button")].some((b) => b.textContent.trim() === ${JSON.stringify(label)})`, `${label} (${step})`);
+  assert.ok(await evaluate(`${top}.innerText.includes(${JSON.stringify(description)})`), `${step}: sem "${description}"`);
+  const buttons = await buttonTexts();
+  assert.equal(buttons.includes("Agora não"), later, `${step}: Agora não ${later ? "ausente" : "presente"}`);
+  assert.equal(buttons.includes("Ver personalizações") || buttons.includes("Continuar"), false, `${step}: atalho antigo`);
+  await waitFor(`!!${top}.querySelector("canvas") || !!${top}.querySelector('ul[aria-label^="Imagens do telão"]')`, `exemplo no telão (${step})`);
+  examples.push(await evaluate(`${top}.querySelector("canvas") ? "prévia 3D" : "grade"`));
+}
+const editor = `document.querySelector('section[aria-label="Personalizar edifício"]')`;
+const editorTab = `${editor}?.querySelector('[role="tab"][data-state="active"]')?.textContent`;
+const screenPanel = `${editor}.querySelector('[role="tabpanel"][data-state="active"]')`;
+const pressedImages = () => evaluate(`[...${screenPanel}.querySelectorAll('[role="group"] button[aria-pressed="true"]')].map((b) => b.getAttribute("aria-label"))`);
+const card = `document.querySelector('section[aria-label="Informações do edifício"]')`;
+const OWN_KEY = "cidoe:prelaunch:v1:4242:buildings";
+const savedLook = (id) => evaluate(`JSON.parse(localStorage.getItem("cidoe:prelaunch:v1:guest:customizations") ?? "{}")[${JSON.stringify(String(id))}] ?? null`);
+/** Editor aberto pela recompensa: Concluir volta ao card do edifício (não a Meus edifícios); fecha o card. */
+async function concludeToCard(step) {
+  await clickText("Concluir");
+  await waitFor(`!${editor} && !!${card}`, `card do edifício depois do Concluir (${step})`);
+  await evaluate(`${card}.querySelector('button[aria-label="Fechar"]').click()`);
+  await waitFor(`!${card}`, `card fechado (${step})`);
+}
 
 await waitFor(`${title} === "Grêmio é seu time?"`, "oferta do visitante");
 await shot("0-evento-oferta");
@@ -218,20 +253,22 @@ await clickText("Voltar");
 await chooseAsGuest("2-evento");
 await loginByCode();
 // Já disse sim antes de entrar: grava sozinho, sem perguntar de novo.
-await waitFor(`${title} === "Imagens liberadas"`, "conquista direto depois do login");
+await waitFor(`${title} === "Você ganhou!"`, "conquista direto depois do login");
 await assertAlone("conquista");
 assert.equal(api.club, "gremio");
 assert.equal(await evaluate(pendingClub), null, "escolha resgatada ficou guardada");
+await checkReward("Erguer edifício", REWARD_BUILD, true, "conquista sem edifício");
 await sleep(500);
 await shot("3-evento-conquista");
-await clickText("Continuar");
-await waitFor(`${openDialogs}.every((dialog) => dialog.querySelector("h2")?.textContent !== "Imagens liberadas")`, "modal fechado");
+await clickText("Agora não");
+await waitFor(`${openDialogs}.every((dialog) => dialog.querySelector("h2")?.textContent !== "Você ganhou!")`, "modal fechado");
+assert.equal(await evaluate(`${openDialogs}.some((dialog) => dialog.querySelector("h2")?.textContent?.includes("Simule sua contribuição"))`), false, "Agora não abriu a contribuição");
 assert.equal(new globalThis.URL(await evaluate("location.href")).searchParams.has("time"), false, "?time continua na URL");
 // Onboarding do 1º login esperou o evento; agora aparece e é pulado.
 await waitFor(`${title} === "Complete seu perfil"`, "onboarding depois do evento");
 await clickText("Pular");
 await waitFor(`${openDialogs}.length === 0`, "onboarding fechado");
-console.log("Evento: oferta, lista, escolha guardada, login com a recompensa, resgate sozinho, URL limpa e onboarding depois OK.");
+console.log("Evento: oferta, lista, escolha guardada, login com a recompensa, resgate sozinho, conquista com Erguer edifício, Agora não, URL limpa e onboarding depois OK.");
 
 // --- 1b. Escolhe, fecha e entra depois pelo topo: resgate abre sozinho, onboarding não pisca antes ---
 Object.assign(api, { loggedIn: false, onboarded: false, club: null, changes: 0 });
@@ -252,18 +289,47 @@ await evaluate(`(() => {
 await clickText("Entrar", "document");
 await waitFor(`!!document.querySelector("#auth-email")`, "login do topo");
 await loginByCode();
-await waitFor(`${title} === "Imagens liberadas"`, "resgate depois do login pelo topo");
+await waitFor(`${title} === "Você ganhou!"`, "resgate depois do login pelo topo");
 await assertAlone("resgate depois do login pelo topo");
 assert.equal(api.club, "gremio", "resgate não gravou");
 assert.equal(await evaluate(pendingClub), null, "escolha resgatada ficou guardada");
+await checkReward("Erguer edifício", REWARD_BUILD, true, "resgate pelo topo");
 await shot("5-resgate-topo");
-await clickText("Continuar");
+// Sem edifício: Erguer edifício → contribuição → simula → Montar telão → editor no Telão do edifício novo.
+assert.equal(await evaluate(`localStorage.getItem(${JSON.stringify(OWN_KEY)})`), null, "conta já tinha edifício simulado");
+await clickText("Erguer edifício");
+await waitFor(`${title}?.includes("Simule sua contribuição")`, "contribuição pelo Erguer edifício");
+await assertAlone("contribuição pela recompensa");
+assert.equal(new globalThis.URL(await evaluate("location.href")).searchParams.has("time"), false, "?time continua na URL");
+assert.ok(await evaluate(`${top}.querySelectorAll('[role="option"]').length > 0`), "contribuição sem ONG (snapshot da API)");
+await evaluate(`${top}.querySelector('[role="option"]').click()`);
+await waitFor(`${top}.querySelector('button[type="submit"]')?.disabled === false`, "contribuição pronta (ONG, cidade do perfil, valor)");
+await clickText("Ir para simulação");
+await waitFor(`${title}?.includes("Simular pagamento")`, "passo do pagamento simulado");
+await clickText("Confirmar pagamento simulado");
+await waitFor(`${title}?.includes("Simulação concluída")`, "simulação concluída");
+const ownIds = await evaluate(`JSON.parse(localStorage.getItem(${JSON.stringify(OWN_KEY)}) ?? "[]").map((building) => building.id)`);
+assert.equal(ownIds.length, 1, "simulação não criou o edifício");
+const newId = ownIds[0];
+const doneButtons = await buttonTexts();
+assert.ok(doneButtons.includes("Montar telão") && !doneButtons.includes("Ver meu edifício"), `passo final sem Montar telão: ${doneButtons.join(", ")}`);
+await shot("5b-contribuicao-montar-telao");
+await clickText("Montar telão");
+await waitFor(`${editorTab} === "Telão"`, "editor aberto no Telão do edifício novo");
+await assertAlone("editor no Telão do edifício novo");
+await sleep(600);
+await evaluate(`${screenPanel}.querySelector('[role="group"] button').click()`);
+await sleep(1200); // debounce de 500 ms da gravação
+assert.deepEqual((await savedLook(newId))?.screenImages, ["gremio/1"], "editor do Montar telão não está no edifício novo");
+await shot("5c-telao-edificio-novo");
+assert.equal(await evaluate(`${openDialogs}.some((dialog) => dialog.querySelector("h2")?.textContent === "Complete seu perfil")`), false, "onboarding por cima do editor");
+await concludeToCard("edifício novo");
 await waitFor(`${title} === "Complete seu perfil"`, "onboarding depois do resgate");
 const seenDialogs = await evaluate("window.__dialogs");
-assert.ok(seenDialogs.indexOf("Imagens liberadas") < seenDialogs.indexOf("Complete seu perfil"), `onboarding piscou antes do resgate: ${seenDialogs.join(" → ")}`);
+assert.ok(seenDialogs.indexOf("Você ganhou!") < seenDialogs.indexOf("Complete seu perfil"), `onboarding piscou antes do resgate: ${seenDialogs.join(" → ")}`);
 await clickText("Pular");
 await waitFor(`${openDialogs}.length === 0`, "onboarding fechado");
-console.log("Resgate: fecha como visitante (escolha fica), entra pelo topo, conquista sozinha, onboarding depois sem piscar OK.");
+console.log("Resgate: fecha como visitante (escolha fica), entra pelo topo, conquista sozinha, Erguer edifício → contribuição → Montar telão → Telão do edifício novo → card, onboarding depois sem piscar OK.");
 
 // Seleciona pelo handler da cena e abre o editor (botão funciona mesmo escondido).
 await evaluate(`(() => {
@@ -275,7 +341,6 @@ await evaluate(`(() => {
 })()`);
 await waitFor(`!!document.querySelector('[aria-label="Editar edifício"]')`, "botão Editar edifício");
 await evaluate(`document.querySelector('[aria-label="Editar edifício"]').click()`);
-const editor = `document.querySelector('section[aria-label="Personalizar edifício"]')`;
 await waitFor(`!!${editor}?.querySelector('[role="tab"]')`, "editor de aparência");
 await evaluate(`[...${editor}.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === "Telão").click()`);
 await waitFor(`${editor}.querySelector('[role="tab"][data-state="active"]')?.textContent === "Telão"`, "aba Telão");
@@ -300,7 +365,7 @@ await shot("4-telao-direita");
 
 const pressed = await evaluate(`[...${editor}.querySelectorAll('[role="tabpanel"][data-state="active"] [role="group"] button[aria-pressed="true"]')].map((b) => b.getAttribute("aria-label"))`);
 assert.deepEqual(pressed, [`${images[0]}, 1ª no telão`, `${images[1]}, 2ª no telão`]);
-const saved = await evaluate(`JSON.parse(localStorage.getItem("cidoe:prelaunch:v1:guest:customizations") ?? "{}")[${JSON.stringify(String(ID))}] ?? null`);
+const saved = await savedLook(ID);
 assert.ok(saved, "personalização não foi gravada no navegador");
 assert.equal(saved.screenSide, "right");
 assert.deepEqual(saved.screenImages, ["gremio/1", "gremio/2"]);
@@ -312,7 +377,6 @@ await shot("5-telao-troca");
 console.log(`Telão no app: aba do time, ${images.length} imagens, ordem, lado Direita, apelido na faixa, gravação e ciclo OK.`);
 
 // --- 3. Trocar time pelo telão: modal por cima do editor (último aberto), troca única ---
-const screenPanel = `${editor}.querySelector('[role="tabpanel"][data-state="active"]')`;
 await clickText("Trocar time", screenPanel);
 await waitFor(`${title} === "Escolha seu time"`, "lista por cima do editor");
 await typeInto(`[role="dialog"] input[type="search"]`, "flamengo");
@@ -326,16 +390,21 @@ await waitFor(`[...${top}.querySelectorAll("figure img")].every((img) => img.com
 await sleep(400); // entrada do modal
 await shot("6-troca-confirmar");
 await clickText("Trocar para Flamengo");
-await waitFor(`${title} === "Imagens liberadas"`, "conquista da troca");
-await clickText("Continuar");
-await waitFor(`!${openDialogs}.some((dialog) => dialog.querySelector("h2")?.textContent === "Imagens liberadas")`, "modal da troca fechado");
+await waitFor(`${title} === "Você ganhou!"`, "conquista da troca");
+// Editor já no Telão: Voltar ao telão, sem Agora não; fecha e o editor continua no Telão.
+await checkReward("Voltar ao telão", REWARD_SCREEN, false, "troca pelo telão");
+await shot("6b-troca-voltar-ao-telao");
+await clickText("Voltar ao telão");
+await waitFor(`!${openDialogs}.some((dialog) => dialog.querySelector("h2")?.textContent === "Você ganhou!")`, "modal da troca fechado");
+assert.equal(await evaluate(editorTab), "Telão", "Voltar ao telão tirou o editor do Telão");
 await waitFor(`${screenPanel}?.querySelector('[role="group"] button')?.getAttribute("aria-label")?.startsWith("Flamengo, imagem 1")`, "telão com o time novo");
 await sleep(1200); // debounce de 500 ms da gravação
 await shot("7-telao-flamengo");
-const remapped = await evaluate(`[...${screenPanel}.querySelectorAll('[role="group"] button[aria-pressed="true"]')].map((b) => b.getAttribute("aria-label"))`);
+const remapped = await pressedImages();
 assert.deepEqual(remapped, ["Flamengo, imagem 1, 1ª no telão", "Flamengo, imagem 2, 2ª no telão"], "telão não migrou para o time novo");
-const resaved = await evaluate(`JSON.parse(localStorage.getItem("cidoe:prelaunch:v1:guest:customizations") ?? "{}")[${JSON.stringify(String(ID))}]`);
+const resaved = await savedLook(ID);
 assert.deepEqual(resaved.screenImages, ["flamengo/1", "flamengo/2"]);
+assert.deepEqual((await savedLook(newId))?.screenImages, ["flamengo/1"], "telão do edifício novo não migrou para o time novo");
 // Flamengo sem apelido: escolha gravada fica, painel e cena mostram o nome.
 assert.equal(resaved.screenLabel, "nickname");
 assert.equal(await evaluate(`${screenPanel}.querySelector('input[name$="-label"]:checked')?.value`), "name", "time sem apelido não mostrou o nome");
@@ -344,29 +413,46 @@ assert.equal(api.club, "flamengo");
 assert.equal(api.changes, 1);
 assert.ok(apiCalls.some((call) => /^GET \/api\/club\/images\/flamengo\/1$/.test(call)), "cena não pediu a imagem do telão pela key");
 assert.deepEqual(problems, [], `console com problema:\n${problems.join("\n")}`);
-console.log("Trocar time: modal sobre o editor, troca única, telão migrado e console sem erro OK.");
+console.log("Trocar time: modal sobre o editor, troca única, Voltar ao telão sem Agora não, telões migrados e console sem erro OK.");
 
-// --- 4. Link do próprio time: já é dele; atalho abre o menu da conta na aba Personalizações ---
+// --- 4. Link do próprio time: já é dele; Montar telão abre o editor no Telão do edifício próprio ---
 await send("Page.navigate", { url: `${URL}?time=flamengo` });
 await waitFor(`!!document.querySelector("canvas")`, "canvas da cena (próprio time)");
 await waitFor(`!document.querySelector(".ld")`, "loading inicial (próprio time)", 60_000);
 await waitFor(`${title} === "Flamengo já é seu time"`, "modal do próprio time");
 await assertAlone("próprio time");
-await waitFor(`[...${top}.querySelectorAll("li img")].every((img) => img.complete)`, "imagens do próprio time");
+await checkReward("Montar telão", REWARD_SCREEN, false, "próprio time");
+assert.equal((await buttonTexts()).includes("Trocar time"), false, "troca usada ainda aparece no modal");
+await sleep(800);
 await shot("8-proprio-time");
-await clickText("Ver personalizações");
+await clickText("Montar telão");
+await waitFor(`${editorTab} === "Telão"`, "editor no Telão do edifício próprio");
+assert.equal(new globalThis.URL(await evaluate("location.href")).searchParams.has("time"), false, "?time continua na URL");
+await sleep(600);
+assert.deepEqual(await pressedImages(), ["Flamengo, imagem 1, 1ª no telão"], "Montar telão não abriu no edifício próprio");
+await shot("8b-telao-edificio-proprio");
+await concludeToCard("próprio time");
+console.log("Próprio time: já é seu, exemplo, Montar telão → Telão do edifício próprio → Concluir → card OK.");
+
+// --- 4b. Menu da conta, aba Personalizações: time + Montar telão ---
+await evaluate(`document.querySelector('button[title="Torcedor"]').click()`);
+await waitFor(`!!document.querySelector('[role="tab"][title="Personalizações"]')`, "menu da conta");
+// Radix ativa a aba no mousedown, não no click.
+await evaluate(`document.querySelector('[role="tab"][title="Personalizações"]').dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))`);
 await waitFor(`${openDialogs}.length === 1 && !!document.querySelector('[role="tab"][title="Personalizações"][data-state="active"]')`, "menu na aba Personalizações");
 const mySection = `[...document.querySelectorAll('[role="tabpanel"][data-state="active"] section')].find((section) => section.querySelector("h3")?.textContent === "Seu time: Flamengo")`;
 await waitFor(`!!${mySection}`, "time nas personalizações");
 assert.deepEqual(await evaluate(`[...${mySection}.querySelectorAll("img")].map((img) => img.getAttribute("src"))`),
   [1, 2, 3].map((n) => `/api/club/images/flamengo/${n}?v=1`), "imagens do time nas personalizações");
-assert.equal(new globalThis.URL(await evaluate("location.href")).searchParams.has("time"), false, "?time continua na URL");
 await waitFor(`[...${mySection}.querySelectorAll("img")].every((img) => img.complete)`, "imagens nas personalizações");
 await shot("9-menu-personalizacoes");
-await evaluate(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
-await waitFor(`${openDialogs}.length === 0`, "menu fechado");
+await clickText("Montar telão", mySection);
+await waitFor(`!document.querySelector('[role="tab"][title="Personalizações"]') && ${editorTab} === "Telão"`, "menu fechado e editor no Telão");
+await sleep(600);
+assert.deepEqual(await pressedImages(), ["Flamengo, imagem 1, 1ª no telão"], "Montar telão do menu não abriu no edifício próprio");
+await concludeToCard("menu da conta");
 assert.deepEqual(problems, [], `console com problema:\n${problems.join("\n")}`);
-console.log("Próprio time: já é seu, atalho abre as personalizações com o time OK.");
+console.log("Menu da conta: Personalizações com o time e Montar telão → Telão do edifício próprio → card OK.");
 
 // --- 5. Evento desligado pelo admin: link não abre nada e sai da URL ---
 api.eventActive = false;
@@ -379,4 +465,5 @@ assert.deepEqual(await evaluate(`${openDialogs}.map((dialog) => dialog.querySele
 assert.equal(api.club, "flamengo", "evento desligado mexeu no time");
 assert.deepEqual(problems, [], `console com problema:\n${problems.join("\n")}`);
 console.log("Evento desligado: link não abre e sai da URL OK.");
+console.log(`Exemplo no telão: ${[...new Set(examples)].join(" / ")}.`);
 process.exit(0);

@@ -166,6 +166,22 @@ export interface ClubEventOverview {
   clubs: AdminClub[];
 }
 
+/** Usuário com time no evento (`changed` = já usou a troca). */
+export interface AdminClubFan {
+  userId: number;
+  username: string;
+  name: string | null;
+  email: string | null;
+  club: string;
+  clubName: string;
+  changed: boolean;
+}
+
+export interface ClubFanPage {
+  data: AdminClubFan[];
+  pagination: UserPage["pagination"];
+}
+
 export interface CreateClubInput {
   slug: string;
   name: string;

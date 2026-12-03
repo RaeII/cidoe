@@ -4,7 +4,7 @@ import { websiteLabel, type BuildingProfile } from "@/api/contributionApi";
 import type { Ong } from "@/api/donationApi";
 import { LEGAL_EMAIL } from "@/lib/legal";
 import { PixelArrow, PixelCheck, PixelChevronDown } from "@/components/ui/pixel-icon";
-import { cn } from "@/lib/utils";
+import { cn, initials } from "@/lib/utils";
 
 export type BuildingInfoModalProps = {
   donationId: number;
@@ -18,18 +18,14 @@ export type BuildingInfoModalProps = {
   profile?: BuildingProfile | null;
   /** Ausente = só leitura. */
   onEditProfile?: () => void;
+  /** Linha da ONG: abre o perfil público. */
+  onViewOng: (ongId: number) => void;
   onClose: () => void;
 };
 
 /** Centavos só quando há: "R$ 1.240", "R$ 1.498,48". */
 const formatCurrency = (value: number) =>
   value.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 0, maximumFractionDigits: 2 });
-
-/** "Abrigo Quatro Patas" → AQ, "Lar dos Bigodes" → LB (pula conectivos em minúscula). */
-function initials(name: string) {
-  const words = name.split(/\s+/).filter((word) => /^\p{Lu}/u.test(word));
-  return words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2).toUpperCase();
-}
 
 // Do escuro ao claro, na ordem da barra; repete com mais de três ONGs.
 const SHARE_BG = ["bg-verde-700", "bg-verde-500", "bg-verde-300"];
@@ -50,6 +46,7 @@ export function BuildingInfoModal({
   onManage,
   profile,
   onEditProfile,
+  onViewOng,
   onClose,
 }: BuildingInfoModalProps) {
   const listId = useId();
@@ -235,27 +232,34 @@ export function BuildingInfoModal({
                       {ongs.map((ong, index) => (
                         <motion.li
                           key={ong.id}
-                          className="flex min-h-[50px] items-center gap-2.5 px-2 py-1.5"
                           initial={reduceMotion ? false : { opacity: 0, y: 10 }}
                           animate={{ opacity: 1, y: 0, transition: { duration: 0.36, delay: 0.12 + index * 0.06, ease: OUT } }}
                         >
-                          <span
-                            aria-hidden="true"
-                            className={cn(
-                              "pixel pixel-thin bevel-w-5 m-0.5 inline-flex size-8 shrink-0 items-center justify-center bg-card pb-1 font-mono text-[10px] font-semibold text-verde-700",
-                              SHARE_BEVEL[index % SHARE_BEVEL.length],
-                            )}
+                          {/* Foco por dentro: a lista mora no conteúdo rolável da placa. */}
+                          <button
+                            type="button"
+                            onClick={() => onViewOng(ong.id)}
+                            aria-label={`Ver perfil de ${ong.name}`}
+                            className="flex min-h-[50px] w-full items-center gap-2.5 px-2 py-1.5 text-left transition-colors hover:bg-accent focus-inset motion-reduce:transition-none"
                           >
-                            {initials(ong.name)}
-                          </span>
-                          <span className="min-w-0 flex-1 truncate text-sm leading-[1.25] font-bold">{ong.name}</span>
-                          {ong.value !== undefined && (
-                            <span className="flex shrink-0 flex-col items-end gap-px">
-                              <span className="text-sm font-bold">{formatCurrency(ong.value)}</span>
-                              <span className="font-mono text-[11px] text-muted-foreground">{Math.round((ong.value / value) * 100)}%</span>
+                            <span
+                              aria-hidden="true"
+                              className={cn(
+                                "pixel pixel-thin bevel-w-5 m-0.5 inline-flex size-8 shrink-0 items-center justify-center bg-card pb-1 font-mono text-[10px] font-semibold text-verde-700",
+                                SHARE_BEVEL[index % SHARE_BEVEL.length],
+                              )}
+                            >
+                              {initials(ong.name)}
                             </span>
-                          )}
-                          <PixelArrow className="h-[9px] w-[5px] text-primary" />
+                            <span className="min-w-0 flex-1 truncate text-sm leading-[1.25] font-bold">{ong.name}</span>
+                            {ong.value !== undefined && (
+                              <span className="flex shrink-0 flex-col items-end gap-px">
+                                <span className="text-sm font-bold">{formatCurrency(ong.value)}</span>
+                                <span className="font-mono text-[11px] text-muted-foreground">{Math.round((ong.value / value) * 100)}%</span>
+                              </span>
+                            )}
+                            <PixelArrow className="h-[9px] w-[5px] text-primary" />
+                          </button>
                         </motion.li>
                       ))}
                     </ul>

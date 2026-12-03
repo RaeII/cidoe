@@ -169,7 +169,7 @@ return () => {
 
 Evita vazamentos de:
 - renderer e WebGL context
-- event listeners (`resize`)
+- event listeners e observers (`ResizeObserver` do mount)
 - animation frame (`requestAnimationFrame`)
 - objetos da cena (geometrias, materiais, texturas)
 
