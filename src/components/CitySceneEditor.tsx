@@ -61,6 +61,7 @@ import {
   DEFAULT_HOLOGRAM_OPACITY,
 } from "../scene/types";
 import { getLightMetrics } from "../scene/utils/lighting";
+import type { ClubReward, ClubRewardAction } from "@/lib/clubs";
 
 const formatCameraValue = (value: number) => value.toFixed(2);
 
@@ -70,6 +71,8 @@ const SHOW_DONATION_FILTERS = false;
 // Cor e opacidade disparam a cada frame de arrasto — sem isso um slider vira
 // dezenas de PUTs. Só o estado final de cada edifício chega no banco.
 const SAVE_DEBOUNCE_MS = 500;
+// Botão da recompensa do time: editor já no Telão, edifício próprio ou nenhum (contribuição primeiro).
+const CLUB_REWARD_LABEL: Record<ClubRewardAction, string> = { back: "Voltar ao telão", screen: "Montar telão", build: "Erguer edifício" };
 
 export function CitySceneEditor() {
   const canvasRef = useRef<CitySceneCanvasHandle>(null);
@@ -101,6 +104,8 @@ export function CitySceneEditor() {
   const [showBuildingInfo, setShowBuildingInfo] = useState(true);
   const [myBuildingsOpen, setMyBuildingsOpen] = useState(false);
   const [selectedBuildingId, setSelectedBuildingId] = useState<number | null>(null);
+  // Categoria da Aparência ao abrir (`screen` = Telão, vindo da recompensa do time).
+  const [manageCategory, setManageCategory] = useState<string>();
   const [buildingCustomizations, setBuildingCustomizations] = useState<Map<number, BuildingCustomization>>(
     () => new Map(),
   );
@@ -150,12 +155,15 @@ export function CitySceneEditor() {
   // Perfil da ONG aberto pela linha do card; "Doar" leva ao Contribuir com ela já escolhida.
   const [profileOngId, setProfileOngId] = useState<number | null>(null);
   const [contributeOngId, setContributeOngId] = useState<number | null>(null);
+  // Contribuição aberta pelo "Erguer edifício" da recompensa do time: no fim, leva ao Telão do edifício novo.
+  const [contributeForScreen, setContributeForScreen] = useState(false);
   // Login controlado aqui: o modal de contribuição também pede login.
   const [authOpen, setAuthOpen] = useState(false);
   const [profileEditId, setProfileEditId] = useState<number | null>(null);
   const [infoProfile, setInfoProfile] = useState<{ id: number; profile: BuildingProfile | null } | null>(null);
   // Evento dos times: link `?time=<slug>` abre o modal com a cidade pronta (AuthMenu monta no boot);
-  // Trocar time no telão reabre na lista. Slug validado no modal (lista de times fica no chunk dele).
+  // Trocar time no telão reabre na lista; login com escolha guardada do visitante reabre com ela, como
+  // um link. Slug validado no modal (lista de times fica no chunk dele).
   const [clubEvent, setClubEvent] = useState<{ club: string | null; pick?: boolean } | null>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.has("time") ? { club: params.get("time") } : null;
@@ -168,6 +176,7 @@ export function CitySceneEditor() {
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }, []);
   const openClubList = useCallback(() => setClubEvent({ club: null, pick: true }), []);
+  const claimClub = useCallback((club: string) => setClubEvent({ club }), []);
   // Edifício a focar quando o rebuild da cena terminar (ex.: recém-erguido fora do filtro).
   const pendingFocusRef = useRef<number | null>(null);
 
@@ -178,6 +187,7 @@ export function CitySceneEditor() {
     setInfoBuildingId(null);
     setSelectedBuildingId(null);
     setMyBuildingsOpen(false);
+    setContributeForScreen(false);
   }, [user?.id]);
 
   // Personalização salva no banco vira o estado inicial do painel. Só muda
@@ -201,7 +211,12 @@ export function CitySceneEditor() {
     return [...donations].sort((a, b) => b.value - a.value).slice(0, visibleLimit);
   }, [donations, visibleLimit]);
 
-  const getBuildingSelection = useEffectEvent(() => ({ managedId: selectedBuildingId, infoId: infoBuildingId }));
+  const getBuildingSelection = useEffectEvent(() => ({
+    managedId: selectedBuildingId,
+    infoId: infoBuildingId,
+    // Editor aberto no Telão (recompensa do time): câmera de frente pra face dele.
+    facing: selectedBuildingId !== null && manageCategory === "screen" ? customizationsRef.current.get(selectedBuildingId)?.screenSide ?? "front" : undefined,
+  }));
 
   // Pool de fachadas vem do catálogo: montar antes dele obrigava um 2º rebuild total
   // (setFacadeTexturePool) assim que o catálogo chegava.
@@ -236,11 +251,11 @@ export function CitySceneEditor() {
         }
         // Aqui e não num effect à parte: focusOnDonation é no-op até o edifício
         // existir na cena. Releitura mantém card/administração do edifício visível.
-        const { managedId: activeManagedId, infoId: activeInfoId } = getBuildingSelection();
+        const { managedId: activeManagedId, infoId: activeInfoId, facing } = getBuildingSelection();
         const focusId = pendingFocusRef.current ?? activeManagedId ?? activeInfoId;
         if (focusId !== null && visibleDonations.some((d) => d.id === focusId)) {
           pendingFocusRef.current = null;
-          canvasRef.current?.focusOnDonation(focusId);
+          canvasRef.current?.focusOnDonation(focusId, activeManagedId === focusId ? facing : undefined);
           if (activeManagedId !== focusId) setInfoBuildingId(focusId);
         }
         performance.mark("cidoe:doacoes-aplicadas");
@@ -331,6 +346,7 @@ export function CitySceneEditor() {
 
   // Informações → administração. Mantém o foco/zoom no edifício.
   const handleManageFromInfo = useCallback(() => {
+    setManageCategory(undefined);
     setSelectedBuildingId(infoBuildingId);
     setInfoBuildingId(null);
   }, [infoBuildingId]);
@@ -431,8 +447,8 @@ export function CitySceneEditor() {
   };
 
   const getExistingCustomization = useCallback(
-    (donationId: number): BuildingCustomization => {
-      const existing = buildingCustomizations.get(donationId);
+    (donationId: number | null): BuildingCustomization => {
+      const existing = donationId === null ? undefined : buildingCustomizations.get(donationId);
       return {
         color: existing?.color ?? buildingSettings.color,
         buildingShape: existing?.buildingShape ?? "default" as const,
@@ -448,6 +464,7 @@ export function CitySceneEditor() {
         hologramOpacity: existing?.hologramOpacity ?? DEFAULT_HOLOGRAM_OPACITY,
         screenSide: existing?.screenSide ?? "front",
         screenImages: existing?.screenImages ?? [],
+        screenLabel: existing?.screenLabel ?? "none",
       };
     },
     [buildingCustomizations, buildingSettings.color],
@@ -538,6 +555,7 @@ export function CitySceneEditor() {
           hologramOpacity: existing?.hologramOpacity ?? DEFAULT_HOLOGRAM_OPACITY,
           screenSide: existing?.screenSide ?? "front",
           screenImages: existing?.screenImages ?? [],
+          screenLabel: existing?.screenLabel ?? "none",
           ...patch,
         };
         next.set(donationId, updated);
@@ -567,6 +585,36 @@ export function CitySceneEditor() {
       if (next.length !== keys.length || next.some((key, index) => key !== keys[index])) updateCustomization(id, { screenImages: next });
     }
   }, [updateCustomization, ownedDonationIds]);
+
+  // Recompensa do time → Telão do edifício: revela fora do filtro/teto (como Ver na cidade) e abre a
+  // Aparência já no Telão, câmera de frente pra face dele (fora da cena: o rebuild foca). Concluir volta ao card.
+  const openBuildingScreen = (donationId: number) => {
+    handleOpenDonation(donationId);
+    setManageCategory("screen");
+    setSelectedBuildingId(donationId);
+    setInfoBuildingId(null);
+    canvasRef.current?.focusOnDonation(donationId, getExistingCustomization(donationId).screenSide);
+  };
+
+  // Alvo da recompensa: edifício em edição (Trocar time no Telão), o próprio em foco ou o maior.
+  // Sem nenhum: contribuição primeiro, depois o Telão do edifício novo.
+  const infoIsOwn = infoBuildingId !== null && ownedDonationIds.has(infoBuildingId);
+  const rewardBuildingId = selectedBuildingId ?? (infoIsOwn ? infoBuildingId : null) ?? myDonations[0]?.id ?? null;
+  const rewardLook = useMemo(() => getExistingCustomization(rewardBuildingId), [getExistingCustomization, rewardBuildingId]);
+  const rewardAction = selectedBuildingId !== null ? "back" : rewardBuildingId !== null ? "screen" : "build";
+  const clubReward: ClubReward = {
+    action: rewardAction,
+    label: CLUB_REWARD_LABEL[rewardAction],
+    look: rewardLook,
+    textureSettings,
+    onUse: () => {
+      closeClubEvent();
+      if (selectedBuildingId !== null) return;
+      if (rewardBuildingId !== null) return openBuildingScreen(rewardBuildingId);
+      setContributeForScreen(true);
+      setContributeOpen(true);
+    },
+  };
 
   // Painel, geradores de doação e log da câmera são ferramentas de admin.
   const shortcuts: KeyboardShortcut[] = [
@@ -720,6 +768,8 @@ export function CitySceneEditor() {
             clubEvent={clubEvent}
             onClubChosen={handleClubChosen}
             onClubEventClose={closeClubEvent}
+            clubReward={clubReward}
+            onClubClaim={claimClub}
           />
         </div>
       </div>
@@ -739,14 +789,17 @@ export function CitySceneEditor() {
           showTrigger={uiVisibility.contributeButton}
           onOpenChange={(open) => {
             setContributeOpen(open);
-            if (!open) setContributeOngId(null);
+            if (open) return;
+            setContributeForScreen(false);
+            setContributeOngId(null);
           }}
           initialOngId={contributeOngId}
           ongs={ongs}
           buildings={myDonations}
           onRequestLogin={() => setAuthOpen(true)}
           onPaid={handlePaid}
-          onViewBuilding={(donationId) => handleOpenDonation(donationId, false)}
+          onViewBuilding={contributeForScreen ? openBuildingScreen : (donationId) => handleOpenDonation(donationId, false)}
+          viewLabel={contributeForScreen ? CLUB_REWARD_LABEL.screen : undefined}
         />
         </div>
       )}
@@ -882,7 +935,8 @@ export function CitySceneEditor() {
         <BuildingManageDialog
           key={selectedBuildingId}
           donationId={selectedBuildingId}
-          initialTab={myBuildingsOpen && !showBuildingInfo ? "appearance" : "information"}
+          initialTab={manageCategory || (myBuildingsOpen && !showBuildingInfo) ? "appearance" : "information"}
+          initialCategory={manageCategory}
           catalog={customizationCatalog}
           customization={selectedCustomization}
           textureSettings={textureSettings}

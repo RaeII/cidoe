@@ -21,6 +21,7 @@ const tabClass = "tab menu-cursor text-[13px] min-h-11 pr-4 pl-6 hover:bg-accent
 export function BuildingManageDialog({
   donationId,
   initialTab = "information",
+  initialCategory,
   catalog,
   customization,
   textureSettings,
@@ -32,6 +33,8 @@ export function BuildingManageDialog({
 }: {
   donationId: number;
   initialTab?: "information" | "appearance";
+  /** Categoria da Aparência aberta ao entrar (`screen` = Telão, vindo da recompensa do time). */
+  initialCategory?: string;
   catalog: CustomizationCatalog | null;
   customization: BuildingCustomization;
   textureSettings: TextureSettings;
@@ -112,6 +115,7 @@ export function BuildingManageDialog({
                 onBusyChange={setAppearanceBusy}
                 club={club}
                 onChangeClub={myClub.club && myClub.canChange ? onChangeClub : undefined}
+                initialCategory={initialCategory}
               />
             </Suspense>
           </Tabs.Content>

@@ -1,4 +1,5 @@
 import { lazy, Suspense } from "react";
+import type { ClubReward } from "@/lib/clubs";
 import type { RewardNotifications } from "@/components/hooks/useCustomizationCatalog";
 import { Building2, Lock, LogOut, MapPin, Palette, UserRound, Users } from "lucide-react";
 import { Dialog as DialogPrimitive, Tabs } from "radix-ui";
@@ -44,6 +45,8 @@ type GameMenuProps = {
   referralSummary: ReferralSummary | null;
   referralError: string | null;
   rewards: RewardNotifications;
+  /** Destino da recompensa do time (botão na seção do time). */
+  clubReward: ClubReward;
 };
 
 // Estrutura do menu de pausa do GTA V em placas de papel do DS (borda em pixel + bisel sólido).
@@ -102,6 +105,7 @@ export function GameMenu({
   referralSummary,
   referralError,
   rewards,
+  clubReward,
 }: GameMenuProps) {
   const { user, logout } = useAuth();
   if (!user) return null;
@@ -214,7 +218,7 @@ export function GameMenu({
                     </p>
                     <BlockBar value={unlockedCount} max={itemCount} label="Personalizações liberadas" className="flex-1" />
                   </div>
-                  <Suspense fallback={null}><MyClubImages /></Suspense>
+                  <Suspense fallback={null}><MyClubImages label={clubReward.label} onUse={() => { onOpenChange(false); clubReward.onUse(); }} /></Suspense>
                   {groups.map((group) => (
                     <section key={group.title}>
                       <h3 className="mb-3 text-sm font-semibold">{group.title}</h3>

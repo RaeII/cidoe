@@ -149,6 +149,8 @@ export interface AdminClubImage {
 export interface AdminClub {
   slug: string;
   name: string;
+  /** Apelido (faixa do telão). null = sem. */
+  nickname: string | null;
   isActive: boolean;
   /** Quantos escolheram este time. */
   fans: number;
@@ -164,9 +166,27 @@ export interface ClubEventOverview {
   clubs: AdminClub[];
 }
 
+/** Usuário com time no evento (`changed` = já usou a troca). */
+export interface AdminClubFan {
+  userId: number;
+  username: string;
+  name: string | null;
+  email: string | null;
+  club: string;
+  clubName: string;
+  changed: boolean;
+}
+
+export interface ClubFanPage {
+  data: AdminClubFan[];
+  pagination: UserPage["pagination"];
+}
+
 export interface CreateClubInput {
   slug: string;
   name: string;
+  /** Vazio/null = sem apelido (no PUT, remove). */
+  nickname: string | null;
   isActive: boolean;
 }
 

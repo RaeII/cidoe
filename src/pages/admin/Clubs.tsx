@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Copy, ImagePlus, Pencil, Plus, Shirt, Trash2 } from "lucide-react";
+import { Copy, ImagePlus, Pencil, Plus, Shirt, Trash2, Users } from "lucide-react";
+import { Tabs } from "radix-ui";
 import {
   addClubImage,
   createClub,
   deleteClub,
   deleteClubImage,
   getClubEvent,
+  listClubFans,
+  removeUserClub,
   replaceClubImage,
   setClubEventActive,
   updateClub,
 } from "@/api/admin/admin.routes";
-import type { AdminClub, ClubEventOverview } from "@/api/admin/admin.types";
+import type { AdminClub, AdminClubFan, ClubEventOverview, ClubFanPage } from "@/api/admin/admin.types";
 import { ApiError } from "@/api/http";
 import { AppSidebar } from "@/components/AppSidebar";
 import { MobileNav } from "@/components/MobileNav";
@@ -19,6 +22,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Pagination, PaginationContent, PaginationItem, PaginationNext, PaginationPrevious } from "@/components/ui/pagination";
 import { BlockLoader, ErrorMark } from "@/components/ui/pixel-icon";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -27,14 +31,16 @@ import { toast } from "@/components/ui/toast";
 import { normalizeSearch } from "@/lib/citySearch";
 import { copyText } from "@/lib/clipboard";
 import { encodeClubImage } from "@/lib/image";
-import { SITE_URL } from "@/lib/seo";
 
 // Mesmos limites do back (club_image / admin-club-event.schema).
 const MAX_IMAGES = 12;
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const IMAGE_TYPES = "image/jpeg,image/png,image/webp";
+const FANS_PAGE = 30;
+const TAB = "tab text-[13px] flex h-11 items-center gap-2 px-4 [&_svg]:size-4 [&_svg]:shrink-0";
 
-const clubLink = (slug: string) => `${SITE_URL}/?time=${slug}`;
+/** Origem da aba aberta: local copia link local, produção copia link de produção. */
+const clubLink = (slug: string) => `${window.location.origin}/?time=${slug}`;
 /** "São Paulo FC" → "sao-paulo-fc": formato do link aceito pelo back. */
 const toSlug = (name: string) => normalizeSearch(name).replace(/ /g, "-").slice(0, 40).replace(/-+$/, "");
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
@@ -56,6 +62,7 @@ function ClubEditor({ club: initial, onClose, onChanged }: {
 }) {
   const [club, setClub] = useState(initial);
   const [name, setName] = useState(initial?.name ?? "");
+  const [nickname, setNickname] = useState(initial?.nickname ?? "");
   const [slug, setSlug] = useState(initial?.slug ?? "");
   const [slugEdited, setSlugEdited] = useState(false);
   const [active, setActive] = useState(initial?.isActive ?? true);
@@ -82,11 +89,11 @@ function ClubEditor({ club: initial, onClose, onChanged }: {
     setError(null);
     try {
       if (club) {
-        onChanged(await updateClub(club.slug, { name: name.trim(), isActive: active }), "Time atualizado.");
+        onChanged(await updateClub(club.slug, { name: name.trim(), nickname: nickname.trim() || null, isActive: active }), "Time atualizado.");
         onClose();
       } else {
         // Fica aberto, já como edição: imagens só entram com o time criado.
-        const created = await createClub({ slug, name: name.trim(), isActive: active });
+        const created = await createClub({ slug, name: name.trim(), nickname: nickname.trim() || null, isActive: active });
         setClub(created);
         setStatus("Time cadastrado. Adicione as imagens.");
         onChanged(created, "Time cadastrado.");
@@ -156,6 +163,11 @@ function ClubEditor({ club: initial, onClose, onChanged }: {
             <div className="space-y-2">
               <label htmlFor="club-name" className="block mono-label">Nome</label>
               <Input id="club-name" value={name} maxLength={60} required onChange={(event) => changeName(event.target.value)} />
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="club-nickname" className="block mono-label">Apelido</label>
+              <Input id="club-nickname" value={nickname} maxLength={30} aria-describedby="club-nickname-help" onChange={(event) => setNickname(event.target.value)} />
+              <p id="club-nickname-help" className="text-xs text-muted-foreground">Opcional. O torcedor escolhe nome ou apelido no telão.</p>
             </div>
             {!club && (
               <div className="space-y-2">
@@ -229,13 +241,135 @@ function ClubEditor({ club: initial, onClose, onChanged }: {
           {status && <p role="status" className="text-sm text-secondary-foreground">{status}</p>}
           {error && <p role="alert" className="flex gap-2 text-sm text-destructive"><ErrorMark />{error}</p>}
           <DialogFooter>
-            {club && <Button type="button" variant="ghost" disabled={busy} className="sm:mr-auto" onClick={(event) => void copyLink(club.slug, event.currentTarget.parentElement ?? undefined)}><Copy />Copiar link</Button>}
+            {club?.isActive && images.length > 0 && <Button type="button" variant="ghost" disabled={busy} className="sm:mr-auto" onClick={(event) => void copyLink(club.slug, event.currentTarget.parentElement ?? undefined)}><Copy />Copiar link</Button>}
             <Button type="button" variant="outline" disabled={busy} onClick={onClose}>{club ? "Fechar" : "Cancelar"}</Button>
             <Button type="submit" disabled={busy || !canSave}>{saving && <BlockLoader />}{saving ? "Salvando…" : "Salvar"}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+const fanName = (fan: AdminClubFan) => fan.name ?? `@${fan.username}`;
+
+/** Aba Torcedores: quem tem time; lixeira → confirmação → volta a escolher do zero. */
+function Fans({ onRemoved }: { onRemoved: () => void }) {
+  const [term, setTerm] = useState("");
+  const [query, setQuery] = useState({ search: "", page: 1, key: 0 });
+  const [result, setResult] = useState<ClubFanPage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [toRemove, setToRemove] = useState<AdminClubFan | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    listClubFans({ search: query.search, page: query.page, limit: FANS_PAGE }).then((res) => {
+      if (!alive) return;
+      setResult(res);
+      setLoadError(null);
+    }).catch((err) => {
+      if (alive) setLoadError(errorMessage(err, "Não foi possível carregar os torcedores"));
+    }).finally(() => {
+      if (alive) setLoading(false);
+    });
+    return () => { alive = false; };
+  }, [query]);
+
+  /** `key` novo: busca de novo mesmo com termo e página iguais. */
+  function go(search: string, page: number) {
+    setLoading(true);
+    setQuery((current) => ({ search, page, key: current.key + 1 }));
+  }
+
+  async function confirmRemove() {
+    if (!toRemove || removing) return;
+    setRemoving(true);
+    setRemoveError(null);
+    try {
+      await removeUserClub(toRemove.userId);
+      setFeedback(`${fanName(toRemove)} está sem time.`);
+      setToRemove(null);
+      // Último da página: recua uma.
+      go(query.search, result?.data.length === 1 && query.page > 1 ? query.page - 1 : query.page);
+      onRemoved();
+    } catch (err) {
+      setRemoveError(errorMessage(err, "Não foi possível remover o time"));
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  const fans = result?.data ?? [];
+  const pages = result?.pagination.totalPages ?? 0;
+  return (
+    <Card className="mt-6">
+      <CardContent className="px-0">
+        <form className="flex gap-2 px-6 pb-4" onSubmit={(event) => { event.preventDefault(); setFeedback(null); go(term.trim(), 1); }}>
+          <Input type="search" value={term} maxLength={100} onChange={(event) => setTerm(event.target.value)}
+            placeholder="Nome, e-mail ou time" aria-label="Buscar torcedor" />
+          <Button type="submit" variant="outline" disabled={loading}>{loading && <BlockLoader />}Buscar</Button>
+        </form>
+        {loading && !result ? (
+          <div role="status" aria-label="Carregando torcedores" className="space-y-2 px-6">
+            {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}
+          </div>
+        ) : loadError ? (
+          <div className="space-y-3 px-6">
+            <p role="alert" className="flex gap-2 text-sm text-destructive"><ErrorMark />{loadError}</p>
+            <Button variant="outline" onClick={() => go(query.search, query.page)}>Tentar novamente</Button>
+          </div>
+        ) : fans.length === 0 ? (
+          <p className="px-6 text-sm text-muted-foreground">{query.search ? "Nenhum torcedor encontrado." : "Ninguém escolheu time ainda."}</p>
+        ) : (
+          <ul className="border-t border-border" aria-busy={loading}>
+            {fans.map((fan) => (
+              <li key={fan.userId} className="flex flex-wrap items-center gap-3 border-b border-border/60 px-6 py-3 last:border-b-0 hover:bg-accent/50">
+                <div className="min-w-0 flex-1 basis-40">
+                  <p className="break-words text-sm font-medium">{fanName(fan)}</p>
+                  <p className="break-all font-mono text-xs text-muted-foreground">{[fan.name && `@${fan.username}`, fan.email].filter(Boolean).join(" · ")}</p>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <Badge>{fan.clubName}</Badge>
+                  {fan.changed && <Badge variant="muted">Trocou</Badge>}
+                </div>
+                <Button variant="ghost" size="icon-sm" disabled={loading} className="ml-auto text-destructive" aria-label={`Remover time de ${fanName(fan)}`}
+                  onClick={() => { setRemoveError(null); setToRemove(fan); }}><Trash2 /></Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {feedback && <p role="status" className="px-6 pt-4 text-sm text-secondary-foreground">{feedback}</p>}
+        {pages > 1 && (
+          <Pagination className="px-6 pt-4">
+            <PaginationContent>
+              <PaginationItem><PaginationPrevious disabled={loading || query.page <= 1} onClick={() => go(query.search, query.page - 1)} /></PaginationItem>
+              <PaginationItem><span className="mono-label px-2 text-muted-foreground">{query.page}/{pages}</span></PaginationItem>
+              <PaginationItem><PaginationNext disabled={loading || query.page >= pages} onClick={() => go(query.search, query.page + 1)} /></PaginationItem>
+            </PaginationContent>
+          </Pagination>
+        )}
+        {result && <p className="px-6 pt-4 mono-label text-muted-foreground">{plural(result.pagination.total, "torcedor", "torcedores")}</p>}
+      </CardContent>
+      <Dialog open={toRemove !== null} onOpenChange={(open) => { if (!open && !removing) setToRemove(null); }}>
+        <DialogContent showCloseButton={!removing}>
+          <DialogHeader>
+            <DialogTitle>Remover time</DialogTitle>
+            <DialogDescription>
+              Tirar o time de {toRemove && fanName(toRemove)} ({toRemove?.clubName})? Volta a escolher do zero e o telão dos edifícios fica vazio.
+            </DialogDescription>
+          </DialogHeader>
+          {removeError && <p role="alert" className="text-sm text-destructive">{removeError}</p>}
+          <DialogFooter>
+            <Button variant="outline" disabled={removing} onClick={() => setToRemove(null)}>Cancelar</Button>
+            <Button variant="destructive" disabled={removing} onClick={() => void confirmRemove()}>{removing && <BlockLoader />}{removing ? "Removendo…" : "Remover time"}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
   );
 }
 
@@ -247,7 +381,6 @@ export default function Clubs() {
   const [term, setTerm] = useState("");
   const [editing, setEditing] = useState<AdminClub | "new" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [toDelete, setToDelete] = useState<AdminClub | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -290,13 +423,12 @@ export default function Clubs() {
 
   async function toggleEvent(isActive: boolean) {
     setBusy("event");
-    setFeedback(null);
     try {
       const saved = await setClubEventActive(isActive);
       setData((current) => current && { ...current, isActive: saved });
-      setFeedback({ ok: true, text: saved ? "Evento ligado." : "Evento desligado." });
+      toast.success(saved ? "Evento ligado." : "Evento desligado.");
     } catch (err) {
-      setFeedback({ ok: false, text: errorMessage(err, "Não foi possível alterar o evento") });
+      toast.error(errorMessage(err, "Não foi possível alterar o evento"));
     } finally {
       setBusy(null);
     }
@@ -304,13 +436,12 @@ export default function Clubs() {
 
   async function toggleClub(club: AdminClub, isActive: boolean) {
     setBusy(club.slug);
-    setFeedback(null);
     try {
       const updated = await updateClub(club.slug, { isActive });
       putClub(updated);
-      setFeedback({ ok: true, text: `${updated.name}: ${isActive ? "ativado" : "desativado"}.` });
+      toast.success(`${updated.name}: ${isActive ? "ativado" : "desativado"}.`);
     } catch (err) {
-      setFeedback({ ok: false, text: errorMessage(err, "Não foi possível alterar o time") });
+      toast.error(errorMessage(err, "Não foi possível alterar o time"));
     } finally {
       setBusy(null);
     }
@@ -322,7 +453,7 @@ export default function Clubs() {
     setDeleteError(null);
     try {
       await deleteClub(toDelete.slug);
-      setFeedback({ ok: true, text: `${toDelete.name} foi excluído.` });
+      toast.success(`${toDelete.name} foi excluído.`);
       setToDelete(null);
       reload(); // participantes e trocas mudam junto
     } catch (err) {
@@ -379,55 +510,65 @@ export default function Clubs() {
                       ))}
                     </dl>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="min-w-0 break-all font-mono text-xs text-muted-foreground">{SITE_URL}/?time=</span>
+                      <span className="min-w-0 break-all font-mono text-xs text-muted-foreground">{clubLink("")}</span>
                       <Button variant="outline" size="sm" onClick={(event) => void copyLink("", event.currentTarget.parentElement ?? undefined)}><Copy />Copiar link da lista</Button>
                     </div>
                   </CardContent>
                 </Card>
 
-                <Card className="mt-8">
-                  <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-                    <CardTitle>Times</CardTitle>
-                    <Button disabled={locked} onClick={() => setEditing("new")}><Plus />Adicionar time</Button>
-                  </CardHeader>
-                  <CardContent className="px-0">
-                    <div className="px-6 pb-4">
-                      <Input type="search" value={term} maxLength={60} onChange={(event) => setTerm(event.target.value)} placeholder="Buscar por nome ou link" aria-label="Buscar time" />
-                    </div>
-                    {clubs.length === 0 ? (
-                      <p className="px-6 text-sm text-muted-foreground">Nenhum time encontrado.</p>
-                    ) : (
-                      <ul className="border-t border-border">
-                        {clubs.map((club) => (
-                          <li key={club.slug} className="flex flex-wrap items-center gap-3 border-b border-border/60 px-6 py-3 last:border-b-0 hover:bg-accent/50">
-                            {club.images[0]
-                              ? <img src={club.images[0].thumbUrl} alt="" width={96} height={96} loading="lazy" decoding="async" className="size-10 shrink-0 bg-tinta" />
-                              : <span aria-hidden className="size-10 shrink-0 bg-secondary" />}
-                            <div className="min-w-0 flex-1 basis-32">
-                              <p className="break-words text-sm font-medium">{club.name}</p>
-                              <p className="font-mono text-xs text-muted-foreground">
-                                {club.slug} · {plural(club.fans, "torcedor", "torcedores")} · {plural(club.images.length, "imagem", "imagens")}
-                              </p>
-                            </div>
-                            <div className="flex flex-wrap gap-1.5">
-                              <Badge variant={club.isActive ? "default" : "muted"}>{club.isActive ? "Ativo" : "Inativo"}</Badge>
-                              {club.images.length === 0 && <Badge variant="destructive">Sem imagem</Badge>}
-                            </div>
-                            <div className="ml-auto flex items-center gap-2">
-                              {busy === club.slug && <BlockLoader />}
-                              <Switch checked={club.isActive} disabled={locked} aria-label={`Time ativo: ${club.name}`} onCheckedChange={(value) => void toggleClub(club, value)} />
-                              <Button variant="ghost" size="icon-sm" aria-label={`Copiar link: ${club.name}`} onClick={(event) => void copyLink(club.slug, event.currentTarget.parentElement ?? undefined)}><Copy /></Button>
-                              <Button variant="ghost" size="icon-sm" disabled={locked} aria-label={`Editar ${club.name}`} onClick={() => setEditing(club)}><Pencil /></Button>
-                              <Button variant="ghost" size="icon-sm" disabled={locked} className="text-destructive" aria-label={`Excluir ${club.name}`} onClick={() => { setDeleteError(null); setToDelete(club); }}><Trash2 /></Button>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {feedback && <p role={feedback.ok ? "status" : "alert"} className={`px-6 pt-4 text-sm ${feedback.ok ? "text-secondary-foreground" : "text-destructive"}`}>{feedback.text}</p>}
-                    <p className="px-6 pt-4 mono-label text-muted-foreground">{plural(data.clubs.length, "time", "times")}</p>
-                  </CardContent>
-                </Card>
+                <Tabs.Root defaultValue="clubs" className="mt-8">
+                  <Tabs.List aria-label="Seções do evento" className="flex border-b-2 border-border">
+                    <Tabs.Trigger value="clubs" className={TAB}><Shirt />Times</Tabs.Trigger>
+                    <Tabs.Trigger value="fans" className={TAB}><Users />Torcedores</Tabs.Trigger>
+                  </Tabs.List>
+                  <Tabs.Content value="clubs" className="outline-none">
+                    <Card className="mt-6">
+                      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+                        <CardTitle>Times</CardTitle>
+                        <Button disabled={locked} onClick={() => setEditing("new")}><Plus />Adicionar time</Button>
+                      </CardHeader>
+                      <CardContent className="px-0">
+                        <div className="px-6 pb-4">
+                          <Input type="search" value={term} maxLength={60} onChange={(event) => setTerm(event.target.value)} placeholder="Buscar por nome ou link" aria-label="Buscar time" />
+                        </div>
+                        {clubs.length === 0 ? (
+                          <p className="px-6 text-sm text-muted-foreground">Nenhum time encontrado.</p>
+                        ) : (
+                          <ul className="border-t border-border">
+                            {clubs.map((club) => (
+                              <li key={club.slug} className="flex flex-wrap items-center gap-3 border-b border-border/60 px-6 py-3 last:border-b-0 hover:bg-accent/50">
+                                {club.images[0]
+                                  ? <img src={club.images[0].thumbUrl} alt="" width={96} height={96} loading="lazy" decoding="async" className="size-10 shrink-0 bg-tinta" />
+                                  : <span aria-hidden className="size-10 shrink-0 bg-secondary" />}
+                                <div className="min-w-0 flex-1 basis-32">
+                                  <p className="break-words text-sm font-medium">{club.name}</p>
+                                  <p className="font-mono text-xs text-muted-foreground">
+                                    {club.slug} · {plural(club.fans, "torcedor", "torcedores")} · {plural(club.images.length, "imagem", "imagens")}
+                                  </p>
+                                </div>
+                                <div className="flex flex-wrap gap-1.5">
+                                  <Badge variant={club.isActive ? "default" : "muted"}>{club.isActive ? "Ativo" : "Inativo"}</Badge>
+                                  {club.images.length === 0 && <Badge variant="destructive">Sem imagem</Badge>}
+                                </div>
+                                <div className="ml-auto flex items-center gap-2">
+                                  {busy === club.slug && <BlockLoader />}
+                                  <Switch checked={club.isActive} disabled={locked} aria-label={`Time ativo: ${club.name}`} onCheckedChange={(value) => void toggleClub(club, value)} />
+                                  {club.isActive && club.images.length > 0 && <Button variant="ghost" size="icon-sm" aria-label={`Copiar link: ${club.name}`} onClick={(event) => void copyLink(club.slug, event.currentTarget.parentElement ?? undefined)}><Copy /></Button>}
+                                  <Button variant="ghost" size="icon-sm" disabled={locked} aria-label={`Editar ${club.name}`} onClick={() => setEditing(club)}><Pencil /></Button>
+                                  <Button variant="ghost" size="icon-sm" disabled={locked} className="text-destructive" aria-label={`Excluir ${club.name}`} onClick={() => { setDeleteError(null); setToDelete(club); }}><Trash2 /></Button>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        <p className="px-6 pt-4 mono-label text-muted-foreground">{plural(data.clubs.length, "time", "times")}</p>
+                      </CardContent>
+                    </Card>
+                  </Tabs.Content>
+                  <Tabs.Content value="fans" className="outline-none">
+                    <Fans onRemoved={reload} />
+                  </Tabs.Content>
+                </Tabs.Root>
               </>
             )}
           </main>
@@ -436,7 +577,7 @@ export default function Clubs() {
       </SidebarInset>
       {editing !== null && <ClubEditor club={editing === "new" ? null : editing} onClose={() => setEditing(null)} onChanged={(club, message) => {
         putClub(club);
-        setFeedback({ ok: true, text: `${club.name}: ${message.charAt(0).toLowerCase()}${message.slice(1)}` });
+        toast.success(`${club.name}: ${message.charAt(0).toLowerCase()}${message.slice(1)}`);
       }} />}
       <Dialog open={toDelete !== null} onOpenChange={(open) => { if (!open && !deleting) setToDelete(null); }}>
         <DialogContent showCloseButton={!deleting}>

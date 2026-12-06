@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createPreviewScene } from "@/scene/builders/createPreviewScene";
@@ -18,12 +18,18 @@ type Runtime = {
 };
 
 /** Um renderer por abertura; trocar itens atualiza somente o modelo. */
-export function BuildingPreview({ customization, textureSettings }: {
+export function BuildingPreview({ customization, textureSettings, still = false, fallback }: {
   customization: BuildingCustomization;
   textureSettings: TextureSettings;
+  /** Sem giro sozinho: fica na vista que abre virada pro telão (exemplo da recompensa do time). */
+  still?: boolean;
+  /** No lugar do aviso quando o aparelho não abre WebGL. */
+  fallback?: ReactNode;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const runtimeRef = useRef<Runtime | null>(null);
+  // Lido na montagem: um renderer por abertura (mudar depois não recria o modelo).
+  const stillRef = useRef(still);
   const [error, setError] = useState(false);
 
   useEffect(() => {
@@ -43,12 +49,13 @@ export function BuildingPreview({ customization, textureSettings }: {
     renderer.toneMappingExposure = 1.15;
     initFacadeTextureLoader(renderer);
     container.appendChild(renderer.domElement);
-    renderer.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
+    // Parada dentro de modal que rola: arrasto vertical rola a página, horizontal gira.
+    renderer.domElement.style.cssText = `display:block;width:100%;height:100%;touch-action:${stillRef.current ? "pan-y" : "none"}`;
     const controls = new OrbitControls(new THREE.PerspectiveCamera(), renderer.domElement);
     controls.enablePan = false;
     controls.maxPolarAngle = Math.PI / 2;
     controls.enableDamping = true;
-    controls.autoRotate = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    controls.autoRotate = !stillRef.current && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     controls.autoRotateSpeed = 1;
     const runtime: Runtime = {
       renderer, controls, view: null, appearance: null, textureSettings: null, texturesReady: false, renderNeeded: true,
@@ -108,7 +115,7 @@ export function BuildingPreview({ customization, textureSettings }: {
     const previous = runtime.appearance;
     // Cor/tint/opacidade não recriam o modelo nem decodificam o GIF novamente.
     if (runtime.view && previous && runtime.textureSettings === textureSettings && runtime.texturesReady &&
-      (["buildingShape", "rooftopType", "edgeLightType", "signText", "signSides", "textureKey", "tilingScale", "textureTransform", "hologramImage", "screenSide", "screenImages"] as const)
+      (["buildingShape", "rooftopType", "edgeLightType", "signText", "signSides", "textureKey", "tilingScale", "textureTransform", "hologramImage", "screenSide", "screenImages", "screenLabel"] as const)
         .every((key) => previous[key] === customization[key])) {
       runtime.view.updateStyle(customization);
       runtime.renderNeeded = true;
@@ -150,6 +157,7 @@ export function BuildingPreview({ customization, textureSettings }: {
     return () => { canceled = true; };
   }, [customization, textureSettings]);
 
+  if (error && fallback) return fallback;
   return (
     <div className="flex h-full min-h-0 flex-col gap-1">
       <div className="relative min-h-0 flex-1 overflow-hidden bg-tinta">

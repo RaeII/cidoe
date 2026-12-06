@@ -18,6 +18,7 @@ import type {
   OngPage,
   AdminClub,
   ClubEventOverview,
+  ClubFanPage,
   ClubImageInput,
   CreateClubInput,
 } from "./admin.types";
@@ -111,7 +112,7 @@ export async function createClub(input: CreateClubInput) {
   return data.data;
 }
 
-export async function updateClub(slug: string, input: Partial<Pick<CreateClubInput, "name" | "isActive">>) {
+export async function updateClub(slug: string, input: Partial<Pick<CreateClubInput, "name" | "nickname" | "isActive">>) {
   const { data } = await http.put<{ data: AdminClub }>(`/admin/club-event/clubs/${slug}`, input);
   return data.data;
 }
@@ -119,6 +120,20 @@ export async function updateClub(slug: string, input: Partial<Pick<CreateClubInp
 /** Definitivo: imagens saem dos telões e quem torcia volta a escolher. */
 export async function deleteClub(slug: string) {
   await http.delete(`/admin/club-event/clubs/${slug}`);
+}
+
+/** Quem tem time, mais recente primeiro; `search` casa nome, username, e-mail ou time. */
+export async function listClubFans(params: { search?: string; page?: number; limit?: number } = {}) {
+  const { data } = await http.get<ClubFanPage>("/admin/club-event/fans", {
+    params: { search: params.search || undefined, page: params.page, limit: params.limit },
+  });
+  return data;
+}
+
+/** Usuário volta a escolher do zero (troca zerada); telão dos edifícios dele esvazia. Devolve o time que saiu. */
+export async function removeUserClub(userId: number) {
+  const { data } = await http.delete<{ data: { club: string; name: string } }>(`/admin/club-event/fans/${userId}`);
+  return data.data;
 }
 
 export async function addClubImage(slug: string, input: ClubImageInput) {

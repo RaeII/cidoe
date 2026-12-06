@@ -6,14 +6,15 @@ export type MyClub = { club: string | null; canChange: boolean };
 /** Imagem do telão: `key` ("<slug>/<n>") é o que o edifício grava. */
 export type ClubImage = { key: string; url: string };
 
-/** Time do catálogo. Inativo: fora da lista e do link; quem já torce mantém as imagens. */
-export type ClubCatalogEntry = { slug: string; name: string; isActive: boolean; thumbUrl: string; images: ClubImage[] };
+/** Time do catálogo. Inativo: fora da lista e do link; quem já torce mantém as imagens. `nickname` null = sem apelido. */
+export type ClubCatalogEntry = { slug: string; name: string; nickname: string | null; isActive: boolean; thumbUrl: string; images: ClubImage[] };
 
 /** `isActive` = evento ligado. Só times com imagem. */
 export type ClubCatalog = { isActive: boolean; clubs: ClubCatalogEntry[] };
 
-export async function getClubCatalog() {
-  const { data } = await http.get<{ data: ClubCatalog }>("/club/catalog");
+/** Cache HTTP de até 3 min; `fresh` fura (URL nova) quando o servidor discorda do catálogo em mãos. */
+export async function getClubCatalog(fresh = false) {
+  const { data } = await http.get<{ data: ClubCatalog }>("/club/catalog", fresh ? { params: { at: Date.now() } } : undefined);
   return data.data;
 }
 

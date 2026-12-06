@@ -15,6 +15,8 @@ import type { CustomizationCatalog } from "@/api/customizationApi";
 import type { RewardNotifications } from "@/components/hooks/useCustomizationCatalog";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { readPendingClub } from "@/lib/clubPending";
+import type { ClubReward } from "@/lib/clubs";
 import { loadGoogleIdentity } from "@/lib/googleIdentity";
 import { AuthDialog, AuthPanel } from "@/components/AuthDialog";
 import { GameMenu, type MyDonation } from "@/components/GameMenu";
@@ -58,10 +60,14 @@ type AuthMenuProps = {
   onAuthOpenChange: (open: boolean) => void;
   /** Segura o onboarding do 1º login enquanto outro fluxo ocupa a tela. */
   onboardingBlocked: boolean;
-  /** Evento dos times aberto (link `?time=` ou Trocar time no telão); `club` = slug do link. */
+  /** Evento dos times aberto (link `?time=`, Trocar time no telão ou resgate); `club` = slug do link. */
   clubEvent: { club: string | null; pick?: boolean } | null;
   onClubChosen: (remap: (keys: readonly string[]) => string[]) => void;
   onClubEventClose: () => void;
+  /** Exemplo e destino da recompensa do time (modal do evento e aba Personalizações). */
+  clubReward: ClubReward;
+  /** Abre o evento para resgatar o time que o visitante escolheu antes de entrar. */
+  onClubClaim: (club: string) => void;
 };
 
 /** Autenticação, onboarding do primeiro login, menu do usuário (GameMenu) e entrada única dos fluxos de indicação da cena. */
@@ -82,6 +88,8 @@ export function AuthMenu({
   clubEvent,
   onClubChosen,
   onClubEventClose,
+  clubReward,
+  onClubClaim,
 }: AuthMenuProps) {
   const { isAuthenticated, isLoading, user } = useAuth();
   const [initialCode] = useState(initialReferralCode);
@@ -171,6 +179,25 @@ export function AuthMenu({
     };
   }, [user]);
 
+  // Evento dos times: time que o visitante escolheu espera o login (`lib/clubPending`). Lido uma vez por
+  // login (ou sessão no boot); modal do evento já aberto nessa hora (login dentro dele, link) cuida
+  // sozinho. Lido na renderização, não em efeito: até o resgate abrir (tela livre: login fechado,
+  // nenhum fluxo do editor), segura os outros modais como se o evento já estivesse aberto, e o
+  // onboarding da conta nova não pisca antes. Trocar time (lista) não conta: a escolha segue esperando,
+  // e some se a lista gravou outro time (ou outra aba resgatou).
+  const [pendingClaim, setPendingClaim] = useState<{ userId: number; club: string | null } | null>(null);
+  if (!user) {
+    if (pendingClaim) setPendingClaim(null);
+  } else if (pendingClaim?.userId !== user.id) {
+    setPendingClaim({ userId: user.id, club: clubEvent && !clubEvent.pick ? null : readPendingClub() });
+  } else if (pendingClaim.club && (clubEvent ? !clubEvent.pick : readPendingClub() === null)) {
+    setPendingClaim({ userId: user.id, club: null });
+  }
+  const claimWaiting = (user && pendingClaim?.userId === user.id && pendingClaim.club) || null;
+  useEffect(() => {
+    if (claimWaiting && !clubEvent && !authOpen && !onboardingBlocked) onClubClaim(claimWaiting);
+  }, [claimWaiting, clubEvent, authOpen, onboardingBlocked, onClubClaim]);
+
   function closeVideo() {
     setIntroOpen(false);
     if (!isMobile) onAuthOpenChange(false);
@@ -243,7 +270,7 @@ export function AuthMenu({
 
   // Evento dos times fica por cima de tudo: indicação, conquistas e onboarding esperam ele fechar.
   // Mesma `key` nos dois retornos: login dentro do modal troca de ramo sem remontá-lo.
-  const clubEventOpen = clubEvent !== null;
+  const clubEventOpen = clubEvent !== null || claimWaiting !== null;
   // Aceite pendente vem antes de qualquer outro modal da conta; dentro do evento vira a etapa antes da escolha.
   const needsTerms = !!user && user.terms_version !== LEGAL_VERSION;
   const clubEventDialog = clubEvent && (
@@ -252,11 +279,7 @@ export function AuthMenu({
         initialClub={clubEvent.club}
         startPicking={clubEvent.pick}
         onChosen={onClubChosen}
-        onViewMine={() => {
-          onClubEventClose();
-          setMenuTab("customizations");
-          changeMenuOpen(true);
-        }}
+        reward={clubReward}
         onClose={onClubEventClose}
         loginPanel={
           <AuthPanel
@@ -352,12 +375,14 @@ export function AuthMenu({
           referralSummary={summary}
           referralError={summaryError}
           rewards={rewards}
+          clubReward={clubReward}
         />
         {summary && (
           <ShareDialog open={shareOpen} onOpenChange={setShareOpen} url={summary.link} />
         )}
         <ReferralDialog
-          open={referralCode !== "" && !authOpen && !needsTerms && !clubEventOpen}
+          // Espera também editor/contribuição: a recompensa do time abre um deles ao fechar o evento.
+          open={referralCode !== "" && !authOpen && !needsTerms && !clubEventOpen && !onboardingBlocked}
           code={referralCode}
           preview={referralPreview}
           summary={summary}
@@ -368,7 +393,8 @@ export function AuthMenu({
           onConfirm={confirmReferral}
           onCancel={clearPendingReferral}
         />
-        <TermsDialog blocked={clubEventOpen} />
+        {/* Dentro do evento o reaceite é a etapa `gate`. Resgate esperando editor/contribuição não segura o reaceite. */}
+        <TermsDialog blocked={clubEvent !== null || (claimWaiting !== null && !onboardingBlocked)} />
         {(rewards.pending.length > 0 || rewards.choice) && user.onboarding_completed_at !== null && !needsTerms && !authOpen && referralCode === "" && !menuOpen && !shareOpen && !onboardingBlocked && !clubEventOpen && (
           <Suspense fallback={null}>
             <RewardDialog key={user.id} rewards={rewards} />

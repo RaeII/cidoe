@@ -12,6 +12,7 @@ const bundle = await build({
   stdin: { contents: `import { createElement } from 'react';
     import { renderToStaticMarkup } from 'react-dom/server';
     import { BuildingCustomizer } from './src/components/customization/BuildingCustomizer';
+    export { BuildingCustomizer };
     export const render = (props) => renderToStaticMarkup(createElement(BuildingCustomizer, props));`, resolveDir: process.cwd() },
   bundle: true, format: "cjs", platform: "node", packages: "external", jsx: "automatic", write: false,
   plugins: [{ name: "skip-webgl-and-images", setup(api) {
@@ -31,7 +32,7 @@ const catalog = {
   colors: [{ ...option(3, "red", "Vermelho", true), value: "#ff0000" }],
   textures: [], rooftops: [], edgeLights: [], features: { sign: null, hologram: null },
 };
-const customization = { color: "#d4d4d4", buildingShape: "default", rooftopType: "none", edgeLightType: "none", textureKey: null, signText: "", signSides: 1, hologramImage: null, hologramColor: "#73f2ff", hologramOpacity: 0.78, screenSide: "front", screenImages: [] };
+const customization = { color: "#d4d4d4", buildingShape: "default", rooftopType: "none", edgeLightType: "none", textureKey: null, signText: "", signSides: 1, hologramImage: null, hologramColor: "#73f2ff", hologramOpacity: 0.78, screenSide: "front", screenImages: [], screenLabel: "none" };
 const props = { catalog, customization, textureSettings: {}, onChange: () => {} };
 const html = render(props);
 assert.match(html, /Formato livre/);
@@ -52,9 +53,9 @@ for (const feature of ["sign", "hologram"]) {
 
 // Telão: só com time do evento e só as imagens dele (catálogo da API); ordem nos selos; key de
 // outro time (troca) não conta mas ainda deixa remover; Trocar time só com troca e evento ligado.
-const team = (slug, name, count, isActive = true) => ({ slug, name, isActive, thumbUrl: `/api/club/images/${slug}/1/thumb?v=1`,
+const team = (slug, name, count, isActive = true, nickname = null) => ({ slug, name, nickname, isActive, thumbUrl: `/api/club/images/${slug}/1/thumb?v=1`,
   images: Array.from({ length: count }, (_, i) => ({ key: `${slug}/${i + 1}`, url: `/api/club/images/${slug}/${i + 1}?v=1` })) });
-const clubCatalog = { isActive: true, clubs: [team("gremio", "Grêmio", 3), team("flamengo", "Flamengo", 3), team("bahia", "Bahia", 6), team("santos", "Santos", 2, false)] };
+const clubCatalog = { isActive: true, clubs: [team("gremio", "Grêmio", 3, true, "Tricolor"), team("flamengo", "Flamengo", 3), team("bahia", "Bahia", 6), team("santos", "Santos", 2, false)] };
 globalThis.clubCatalog = clubCatalog;
 const screenCatalog = { ...catalog, shapes: [], colors: [] };
 for (const club of [undefined, null, "time-inexistente"]) {
@@ -70,7 +71,10 @@ assert.match(emptyScreen, /0\/3/);
 assert.equal(emptyScreen.match(/src="\/api\/club\/images\/gremio\/[1-3]\?v=1"/g)?.length, 3, "Três imagens do time");
 assert.doesNotMatch(emptyScreen, /club\/images\/(?!gremio)/, "Imagem de outro time");
 assert.doesNotMatch(emptyScreen, /Remover telão|Trocar time/, "Remover/Trocar sem telão nem troca");
-assert.match(emptyScreen, /checked="" value="front"/, "Lado padrão não é a frente");
+assert.doesNotMatch(emptyScreen, /<legend[^>]*>Nome</, "Escolha do nome sem imagem no telão");
+assert.doesNotMatch(emptyScreen, /<legend[^>]*>Lado</, "Lado sem imagem no telão");
+assert.match(emptyScreen, /Escolha as imagens do telão\./, "Telão vazio sem convite para escolher");
+assert.match(render({ ...props, catalog: screenCatalog, club: "gremio", customization: { ...customization, screenImages: ["gremio/1"] } }), /checked="" value="front"/, "Lado padrão não é a frente");
 assert.match(render({ ...props, catalog: screenCatalog, club: "gremio", onChangeClub: () => {} }), /Trocar time/);
 const many = render({ ...props, catalog: screenCatalog, club: "bahia" });
 assert.equal(many.match(/aria-label="Bahia, imagem \d"/g)?.length, 6, "Time com mais imagens mostra todas");
@@ -87,7 +91,115 @@ assert.match(fullScreen, /aria-pressed="false"[^>]*aria-label="Grêmio, imagem 2
 assert.match(fullScreen, /checked="" value="back"/);
 assert.match(fullScreen, /Remover telão/);
 assert.match(render({ ...props, catalog: screenCatalog, club: "gremio", customization: { ...customization, screenImages: ["flamengo/1"] } }), /Remover telão/, "Telão só com imagem de outro time precisa poder sair");
-console.log("Telão: aba por time do catálogo, imagens, teto, ordem, troca de time, lado, remover, trocar e evento desligado OK.");
+// Faixa do nome: Nenhum / nome / apelido (só se o time tem); apelido que sumiu aparece como nome.
+assert.match(fullScreen, /<legend[^>]*>Nome</);
+assert.match(fullScreen, /checked="" value="none"/, "Faixa do nome ligada por padrão");
+assert.match(fullScreen, /value="name"[^>]*\/><span[^>]*>Grêmio</);
+assert.match(fullScreen, /value="nickname"[^>]*\/><span[^>]*>Tricolor</);
+const noNickname = render({ ...props, catalog: screenCatalog, club: "flamengo", customization: { ...customization, screenImages: ["flamengo/1"], screenLabel: "nickname" } });
+assert.doesNotMatch(noNickname, /value="nickname"/, "Apelido oferecido para time sem apelido");
+assert.match(noNickname, /checked="" value="name"/, "Apelido que o time não tem não caiu no nome");
+console.log("Telão: aba por time do catálogo, imagens, teto, ordem, troca de time, lado, faixa do nome, remover, trocar e evento desligado OK.");
+
+// Categoria inicial (Telão da recompensa do time). SSR não roda layout effect: o personalizador roda como
+// função, com hooks mínimos (estado, refs, layout effect depois do render). Aba ativa = valor do Tabs.Root;
+// painéis = elemento falso no ref do carrossel (scrollTo anotado: deslize = sem `behavior: "instant"`).
+const nativeRequire = createRequire(import.meta.url);
+const React = nativeRequire("react");
+const { Tabs } = nativeRequire("radix-ui");
+let hooks;
+const live = (names) => Object.fromEntries(names.map((name) => [name, (...args) => hooks[name](...args)]));
+const stubbed = { exports: {} };
+new Function("require", "module", "exports", bundle.outputFiles[0].text)((name) => {
+  if (name === "react") return { ...React, ...live(["useState", "useRef", "useEffect", "useLayoutEffect", "useId"]) };
+  return nativeRequire(name);
+}, stubbed, stubbed.exports);
+const findAll = (node, predicate) => {
+  if (Array.isArray(node)) return node.flatMap((child) => findAll(child, predicate));
+  if (!React.isValidElement(node)) return [];
+  return [...(predicate(node) ? [node] : []), ...findAll(node.props.children, predicate)];
+};
+const SLIDE = 300;
+function mountCustomizer(props) {
+  const slots = [];
+  const effects = [];
+  const scrolls = [];
+  let cursor = 0;
+  let dirty = false;
+  const slot = (create) => { const index = cursor++; if (!(index in slots)) slots[index] = create(); return slots[index]; };
+  hooks = {
+    useState(initial) {
+      const state = slot(() => ({ value: typeof initial === "function" ? initial() : initial }));
+      return [state.value, (next) => {
+        const value = typeof next === "function" ? next(state.value) : next;
+        if (!Object.is(value, state.value)) { state.value = value; dirty = true; }
+      }];
+    },
+    useRef: (initial) => slot(() => ({ current: initial })),
+    useEffect() {},
+    useLayoutEffect(effect, deps) {
+      const state = slot(() => ({ deps: null, cleanup: null }));
+      if (state.deps && deps.every((dep, index) => Object.is(dep, state.deps[index]))) return;
+      effects.push(() => { state.cleanup?.(); state.deps = deps; state.cleanup = effect(); });
+    },
+    useId: () => "id",
+  };
+  const ui = {
+    scrolls,
+    render(next = {}) {
+      Object.assign(props, next);
+      for (let pass = 0; pass < 5; pass++) {
+        cursor = 0;
+        dirty = false;
+        ui.tree = stubbed.exports.BuildingCustomizer(props);
+        // Carrossel de painéis montado: o ref recebe o elemento (como o React faria no commit).
+        for (const node of findAll(ui.tree, (node) => node.props.onScroll && node.props.ref)) {
+          node.props.ref.current ??= { clientWidth: SLIDE, scrollTo: (options) => scrolls.push(options) };
+        }
+        effects.splice(0).forEach((run) => run());
+        if (!dirty) return ui;
+      }
+      assert.fail("Personalizador não estabilizou");
+    },
+    root: () => findAll(ui.tree, (node) => node.type === Tabs.Root)[0],
+    active: () => ui.root().props.value,
+    tabs: () => findAll(ui.tree, (node) => node.type === Tabs.Trigger).map((node) => node.props.value),
+  };
+  return ui.render();
+}
+// Painel do Telão na tela sem deslizar: um scrollTo instantâneo até ele, nenhum suave.
+const openedOnScreen = (ui) => {
+  assert.deepEqual(ui.scrolls, [{ left: ui.tabs().indexOf("screen") * SLIDE, behavior: "instant" }], "Abriu no Telão deslizando pelas categorias");
+};
+const opening = (extra) => mountCustomizer({ ...props, club: "gremio", initialCategory: "screen", ...extra });
+let ui = opening();
+assert.equal(ui.active(), "screen", "Recompensa do time não abriu no Telão");
+openedOnScreen(ui);
+assert.equal(mountCustomizer({ ...props, club: "gremio" }).active(), "shape", "Sem pedido, abre em Formato");
+assert.equal(opening({ club: null }).active(), "shape", "Sem time, pedido do Telão tirou de Formato");
+assert.equal(opening({ initialCategory: "nao-existe" }).active(), "shape", "Categoria inexistente mudou a aba");
+// Catálogo do time chega depois: abre no Telão quando ele aparece; uma vez só (escolha do usuário fica).
+globalThis.clubCatalog = null;
+ui = opening();
+assert.equal(ui.active(), "shape", "Telão antes do catálogo do time");
+globalThis.clubCatalog = clubCatalog;
+assert.equal(ui.render().active(), "screen", "Catálogo do time chegou depois e não abriu no Telão");
+openedOnScreen(ui);
+ui.root().props.onValueChange("color");
+assert.equal(ui.render().active(), "color");
+globalThis.clubCatalog = { ...clubCatalog };
+assert.equal(ui.render().active(), "color", "Catálogo relido voltou ao Telão (pedido vale uma vez)");
+globalThis.clubCatalog = clubCatalog;
+// Time da conta chega depois (useMyClub carregando).
+ui = opening({ club: null });
+assert.equal(ui.render({ club: "gremio" }).active(), "screen", "Time chegou depois e não abriu no Telão");
+openedOnScreen(ui);
+// Catálogo de personalização chega depois do time: antes dele não há abas (nem índice para o Telão).
+ui = opening({ catalog: null });
+assert.equal(ui.root(), undefined, "Abas antes do catálogo de personalização");
+assert.equal(ui.render({ catalog }).active(), "screen", "Catálogo de personalização chegou depois e não abriu no Telão");
+openedOnScreen(ui);
+console.log("Categoria inicial: Telão direto (sem deslize), catálogos/time chegando depois, uma vez só, sem time e inexistente ficam em Formato OK.");
 
 // Executa a seleção real: bloqueado não emite patch; disponível atualiza só o campo escolhido.
 const source = await readFile(new URL("../src/components/customization/BuildingCustomizer.tsx", import.meta.url), "utf8");
@@ -129,7 +241,7 @@ const mocks = {
   window: { devicePixelRatio: 2, matchMedia: () => ({ matches: true }) },
   document: { hidden: false },
   containerRef: { current: { appendChild() {}, clientWidth: 400, clientHeight: 400 } },
-  runtimeRef, initFacadeTextureLoader() {}, setError() { assert.fail("Contexto simulado deveria abrir"); },
+  runtimeRef, stillRef: { current: false }, initFacadeTextureLoader() {}, setError() { assert.fail("Contexto simulado deveria abrir"); },
   requestAnimationFrame(callback) { frame = callback; return 1; },
   cancelAnimationFrame() { counts.canceled += 1; },
   useEffect(callback) { cleanup = callback(); },
@@ -172,4 +284,12 @@ assert.equal(counts.render, 5, "Holograma/troca do telão deixou de animar");
 cleanup();
 assert.equal(runtimeRef.current, null);
 assert.deepEqual(counts, { render: 5, renderer: 1, context: 1, controls: 1, observers: 2, view: 1, canceled: 1 });
-console.log("Prévia: câmera limitada ao horizonte, zoom preservado, pausa e liberação de recursos OK.");
+// `still` (exemplo da recompensa do time, lido na montagem): sem giro e arrasto vertical rola o modal.
+for (const still of [false, true]) {
+  vm.runInNewContext(ts.transpileModule(effect.getText(previewAst), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText,
+    { ...mocks, stillRef: { current: still }, window: { ...mocks.window, matchMedia: () => ({ matches: false }) } });
+  assert.equal(runtimeRef.current.controls.autoRotate, !still, still ? "Exemplo do telão girando" : "Prévia parou de girar");
+  assert.match(runtimeRef.current.renderer.domElement.style.cssText, still ? /touch-action:pan-y/ : /touch-action:none/, "Toque da prévia");
+  cleanup();
+}
+console.log("Prévia: câmera limitada ao horizonte, zoom preservado, pausa, liberação de recursos e prévia parada (still) OK.");

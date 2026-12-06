@@ -57,6 +57,8 @@ type Props = {
   /** Pagamento confirmado pelo servidor: o edifício entra ou cresce na cidade. Chamado uma vez por cobrança. */
   onPaid: (contribution: Contribution, donationId: number) => void;
   onViewBuilding: (donationId: number) => void;
+  /** Botão do fim que chama `onViewBuilding` ("Montar telão" quando veio da recompensa do time). */
+  viewLabel?: string;
   /** Abrir já com esta ONG, direto no Valor (contribuir pelo perfil da ONG). Fora de `ongs` → ignora. */
   initialOngId?: number | null;
 };
@@ -456,7 +458,7 @@ type F = ReturnType<typeof useContribution>;
 // ── Modal ───────────────────────────────────────────────────────────────────
 
 export function ContributeDialog(props: Props) {
-  const { showTrigger = true, onViewBuilding } = props;
+  const { showTrigger = true, viewLabel = "Ver meu edifício", onViewBuilding } = props;
   const f = useContribution(props);
   const { step, uid } = f;
   const [profileId, setProfileId] = useState<number | null>(null);
@@ -536,7 +538,7 @@ export function ContributeDialog(props: Props) {
 
           <div id={`${uid}-stage`} className="flex min-h-0 flex-1 flex-col">
             {step === "ok" ? (
-              <DoneStep f={f} onView={(donationId) => {
+              <DoneStep f={f} viewLabel={viewLabel} onView={(donationId) => {
                 f.close();
                 onViewBuilding(donationId);
               }} />
@@ -1207,7 +1209,7 @@ function WaitBlocks({ ok }: { ok: boolean }) {
 
 // ── 5 · Concluído ───────────────────────────────────────────────────────────
 
-function DoneStep({ f, onView }: { f: F; onView: (donationId: number) => void }) {
+function DoneStep({ f, viewLabel, onView }: { f: F; viewLabel: string; onView: (donationId: number) => void }) {
   const [downloaded, setDownloaded] = useState(false);
   const d = f.draft.done;
   if (!d) return null;
@@ -1270,7 +1272,7 @@ function DoneStep({ f, onView }: { f: F; onView: (donationId: number) => void })
             <Button type="button" variant="link" className="h-8 px-0.5" onClick={download}>{downloaded ? "Comprovante baixado" : "Baixar comprovante"}</Button>
             <Button type="button" variant="link" className="h-8 px-0.5" onClick={f.again}>Fazer outra contribuição</Button>
           </div>
-          <Button type="button" className="h-11 w-full px-[22px] md:w-auto" onClick={() => onView(d.donationId)}>Ver meu edifício</Button>
+          <Button type="button" className="h-11 w-full px-[22px] md:w-auto" onClick={() => onView(d.donationId)}>{viewLabel}</Button>
         </div>
       </div>
     </div>

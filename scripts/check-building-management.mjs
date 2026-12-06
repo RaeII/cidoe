@@ -76,13 +76,13 @@ const bundle = await build({
     import { MyBuildingsNavigation } from './src/components/html/MyBuildingsNavigation';
     export { MyBuildingsNavigation };
     export const renderNavigation = (props) => renderToStaticMarkup(createElement(MyBuildingsNavigation, props));
-    const BuildingCustomizer = () => createElement('div', { 'data-preview': true }, 'Prévia de aparência');
+    const BuildingCustomizer = ({ initialCategory }) => createElement('div', { 'data-preview': true, 'data-initial-category': initialCategory }, 'Prévia de aparência');
     const Loader2 = () => null;
     const noop = () => {};
     const scrollClass = ${JSON.stringify(constant("scrollClass"))};
     const footerClass = ${JSON.stringify(constant("footerClass"))};
     const tabClass = ${JSON.stringify(constant("tabClass"))};
-    function Section({ buildingTab = 'information', ready = true, editBusy = false, dirty = false, error = null }) {
+    function Section({ buildingTab = 'information', ready = true, editBusy = false, dirty = false, error = null, initialCategory }) {
       const profileFormId = 'building-profile';
       const profileEdit = { ready, busy: editBusy, dirty, error };
       const appearanceBusy = false;
@@ -160,6 +160,8 @@ assert.doesNotMatch(informationHtml, /<details|data-preview/, "Informações nã
 assert.match(informationHtml, /type="submit" form="building-profile"/);
 assert.match(render({ buildingTab: "appearance" }), /<form id="building-profile"/, "Alternar de aba não desmonta o perfil nem perde os campos");
 assert.match(render({ buildingTab: "appearance" }), /data-preview="true"/);
+assert.match(render({ buildingTab: "appearance", initialCategory: "screen" }), /data-initial-category="screen"/, "Categoria pedida (Telão da recompensa do time) não chegou ao personalizador");
+assert.doesNotMatch(render({ buildingTab: "appearance" }), /data-initial-category/, "Sem pedido, personalizador abre na primeira categoria");
 assert.doesNotMatch(render({ buildingTab: "appearance" }), /type="submit"/, "Aparência salva automaticamente, sem botão Salvar de perfil vazio");
 assert.match(render({ buildingTab: "appearance" }), />Concluir<\/button>/);
 assert.match(render({ buildingTab: "appearance", dirty: true }), /type="submit" form="building-profile"/, "Informações editadas continuam salváveis ao mudar para Aparência");
@@ -192,6 +194,8 @@ const city = {
   setShowBuildingInfo: (show) => { city.showBuildingInfo = show; },
   setMyBuildingsOpen: (open) => { city.myBuildingsOpen = open; },
   setSelectedBuildingId: (id) => { city.selectedId = id; },
+  setManageCategory: (category) => { city.manageCategory = category; },
+  setContributeForScreen: (value) => { city.contributeForScreen = value; },
   setDonationsApplied: (value) => { city.donationsApplied = value; },
   setFilter: (value) => { city.filter = value; },
   setVisibleLimit: (value) => { city.limit = value; },
@@ -201,7 +205,7 @@ const city = {
   catalogReady: true,
 };
 city.canvasRef = { current: {
-  focusOnDonation(id) { city.focusedId = id; },
+  focusOnDonation(id, facing) { city.focusedId = id; city.facing = facing; },
   clearFocus() { city.focusedId = null; },
   setDonations(entries) { city.renderedIds = entries.map((entry) => entry.id); },
   updateDonationCustomization() {},
@@ -282,8 +286,10 @@ city.visibleDonations = [{ id: 42 }, { id: 99 }];
 applyCity();
 assert.equal(city.focusedId, 99);
 assert.equal(city.showBuildingInfo, false, "Rebuild não abre card durante navegação direta");
+city.manageCategory = "screen";
 city.handleManageFromInfo();
 assert.equal(city.selectedId, 99);
+assert.equal(city.manageCategory, undefined, "Personalizar pelo card abriu no Telão de uma recompensa anterior");
 assert.equal(city.infoId, null);
 assert.equal(city.myBuildingsOpen, true, 'Personalizar mantém UI geral oculta');
 city.handleCloseManagement();
@@ -291,6 +297,27 @@ assert.equal(city.infoId, 99);
 assert.equal(city.selectedId, null);
 assert.equal(city.showBuildingInfo, false, 'Voltar da aparência restaura navegação sem card');
 assert.equal(city.myBuildingsOpen, true);
+// Recompensa do time → Telão: card do edifício por baixo (não Meus edifícios), editor em Aparência > Telão,
+// câmera de frente pra face do telão; Concluir volta ao card. Rebuild com o editor no Telão mantém a face.
+const screenOpener = editor.body.statements.find((node) => ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) => declaration.name.getText(editorAst) === "openBuildingScreen"));
+city.getExistingCustomization = () => ({ screenSide: "left" });
+vm.runInNewContext(ts.transpileModule(`${screenOpener.getText(editorAst)}\nglobalThis.openBuildingScreen = openBuildingScreen;`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, city);
+city.openBuildingScreen(42);
+assert.deepEqual([city.selectedId, city.infoId, city.manageCategory], [42, null, "screen"], "Montar telão não abriu o editor no Telão");
+assert.deepEqual([city.myBuildingsOpen, city.showBuildingInfo], [false, true], "Montar telão entrou em Meus edifícios");
+assert.deepEqual([city.focusedId, city.facing], [42, "left"], "Câmera não ficou de frente pro telão");
+const facingOf = (scope) => vm.runInNewContext(`${ts.transpileModule(editor.body.statements.find((node) => ts.isVariableStatement(node) && node.getText(editorAst).includes("const getBuildingSelection")).getText(editorAst), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText}\ngetBuildingSelection().facing;`,
+  { useEffectEvent: (fn) => fn, infoBuildingId: null, customizationsRef: { current: new Map([[42, { screenSide: "back" }]]) }, ...scope });
+assert.equal(facingOf({ selectedBuildingId: 42, manageCategory: "screen" }), "back", "Rebuild com o editor no Telão perdeu a face");
+assert.equal(facingOf({ selectedBuildingId: 7, manageCategory: "screen" }), "front");
+assert.equal(facingOf({ selectedBuildingId: 42, manageCategory: undefined }), undefined, "Editor fora do Telão virou a câmera pro telão");
+const selectionMock = city.getBuildingSelection;
+city.getBuildingSelection = () => ({ ...selectionMock(), facing: "back" });
+applyCity();
+assert.deepEqual([city.selectedId, city.focusedId, city.facing], [42, 42, "back"], "Rebuild com o editor no Telão não refocou de frente pro telão");
+city.getBuildingSelection = selectionMock;
+city.handleCloseManagement();
+assert.deepEqual([city.infoId, city.selectedId, city.showBuildingInfo, city.myBuildingsOpen], [42, null, true, false], "Concluir do Telão não voltou ao card do edifício");
 const navigationHandlers = editor.body.statements.filter(ts.isVariableStatement)
   .filter((node) => node.declarationList.declarations.some((declaration) => ["handleBrowseMyBuildings", "handleStepMyBuilding"].includes(declaration.name.getText(editorAst))));
 const browsing = {
@@ -333,8 +360,21 @@ function findScenePanels(node) {
 findScenePanels(editor);
 const paidView = scenePanels.get("ContributeDialog").attributes.properties
   .find((attribute) => attribute.name?.getText(editorAst) === "onViewBuilding").initializer.expression;
-vm.runInNewContext(ts.transpileModule(`(${paidView.getText(editorAst)})(99);`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, browsing);
+const viewPaid = (contributeForScreen) => vm.runInNewContext(ts.transpileModule(`(${paidView.getText(editorAst)})(99);`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText,
+  Object.assign(browsing, { contributeForScreen, openBuildingScreen: (id) => { browsing.screen = id; } }));
+viewPaid(false);
 assert.deepEqual(browsing.opened, { id: 99, showInfo: false }, "Ver edifício após pagar não abre informações junto com a navegação");
+assert.equal(browsing.screen, undefined);
+browsing.opened = undefined;
+viewPaid(true);
+assert.deepEqual([browsing.screen, browsing.opened], [99, undefined], "Contribuição do Erguer edifício (recompensa do time) não levou ao Telão do edifício novo");
+const paidLabel = scenePanels.get("ContributeDialog").attributes.properties.find((attribute) => attribute.name?.getText(editorAst) === "viewLabel").initializer.expression;
+assert.equal(vm.runInNewContext(paidLabel.getText(editorAst), { contributeForScreen: true, CLUB_REWARD_LABEL: { screen: "Montar telão" } }), "Montar telão", "Concluído da contribuição do time não oferece Montar telão");
+assert.equal(vm.runInNewContext(paidLabel.getText(editorAst), { contributeForScreen: false, CLUB_REWARD_LABEL: { screen: "Montar telão" } }), undefined, "Contribuição comum perdeu o Ver meu edifício");
+const paidClose = scenePanels.get("ContributeDialog").attributes.properties.find((attribute) => attribute.name?.getText(editorAst) === "onOpenChange").initializer.expression;
+const closing = { contributeForScreen: true, setContributeOpen() {}, setContributeOngId() {}, setContributeForScreen: (value) => { closing.contributeForScreen = value; } };
+vm.runInNewContext(`(${paidClose.getText(editorAst)})(false);`, closing);
+assert.equal(closing.contributeForScreen, false, "Fechar a contribuição não desligou o destino do time");
 const screen = { booted: true, myBuildingsOpen: true, contributeOpen: true, currentMyBuilding: { id: 42 }, selectedBuildingId: null, showBuildingInfo: true, infoBuildingId: 42, infoBuilding: { value: 50 } };
 for (const name of ["MyBuildingsNavigation", "BuildingInfoModal"]) {
   let conditionNode = scenePanels.get(name).parent;
@@ -368,8 +408,10 @@ const manage = { showBuildingInfo: true, managed: false, setShowBuildingInfo: (s
 vm.runInNewContext(ts.transpileModule(`(${customize.getText(editorAst)})();`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, manage);
 assert.equal(manage.managed, true);
 const initialTab = scenePanels.get('BuildingManageDialog').attributes.properties.find((attribute) => attribute.name?.getText(editorAst) === 'initialTab').initializer.expression;
-assert.equal(vm.runInNewContext(initialTab.getText(editorAst), { ...manage, myBuildingsOpen: true }), 'appearance', 'Personalizar abre direto em Aparência');
-assert.equal(vm.runInNewContext(initialTab.getText(editorAst), { showBuildingInfo: true, myBuildingsOpen: true }), 'information', 'Administrar pelo card abre Informações');
+assert.equal(vm.runInNewContext(initialTab.getText(editorAst), { ...manage, myBuildingsOpen: true, manageCategory: undefined }), 'appearance', 'Personalizar abre direto em Aparência');
+assert.equal(vm.runInNewContext(initialTab.getText(editorAst), { showBuildingInfo: true, myBuildingsOpen: true, manageCategory: undefined }), 'information', 'Administrar pelo card abre Informações');
+assert.equal(vm.runInNewContext(initialTab.getText(editorAst), { showBuildingInfo: true, myBuildingsOpen: false, manageCategory: "screen" }), 'appearance', 'Montar telão abriu em Informações');
+assert.equal(scenePanels.get('BuildingManageDialog').attributes.properties.find((attribute) => attribute.name?.getText(editorAst) === 'initialCategory')?.initializer.expression.getText(editorAst), 'manageCategory', 'Editor não repassa a categoria pedida');
 city.handleCloseInfo();
 assert.equal(city.myBuildingsOpen, false, 'X restaura interface geral');
 assert.equal(city.focusedId, null);
@@ -378,11 +420,13 @@ city.myBuildingsOpen = true;
 
 const sessionReset = editor.body.statements.find((node) => ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) && node.expression.expression.getText(editorAst) === "useEffect" && node.getText(editorAst).includes("[user?.id]"));
 city.user = { id: 2 };
+city.contributeForScreen = true;
 vm.runInNewContext(ts.transpileModule(sessionReset.getText(editorAst), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, city);
 assert.equal(city.infoId, null, "Trocar conta encerra navegação anterior");
 assert.equal(city.focusedId, null);
 assert.equal(city.pendingFocusRef.current, null);
 assert.equal(city.myBuildingsOpen, false, 'Trocar conta encerra visualização dedicada');
+assert.equal(city.contributeForScreen, false, 'Trocar conta esquece a contribuição pedida pelo Erguer edifício do time');
 
 const shortcuts = editor.body.statements.find((node) => ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) => declaration.name.getText(editorAst) === "shortcuts"));
 const keyboard = {
@@ -419,3 +463,4 @@ vm.runInNewContext(`(${ownHandler.getText(authAst)})()`, auth);
 assert.equal(auth.browsed, true);
 assert.equal(ownButton.openingElement.attributes.properties.some((attribute) => attribute.name?.getText(authAst) === "aria-haspopup"), false);
 console.log("Edifícios: modo dedicado, UI oculta/restaurada, setas, personalização direta, detalhes, sessão e foco após filtro/pagamento OK.");
+console.log("Recompensa do time: Montar telão (Aparência > Telão, câmera na face, rebuild com a face, Concluir volta ao card), contribuição do Erguer edifício → Montar telão, troca de conta zera OK.");

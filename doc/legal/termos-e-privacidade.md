@@ -79,7 +79,10 @@ flowchart TD
 - **Cadastro**: `completeRegistration({ …, termsVersion: LEGAL_VERSION })`. Back recusa cadastro sem `termsVersion` (Zod), grava `terms_version` + `terms_accepted_at = NOW()` e uma linha `signup` no histórico.
 - **Reaceite** (`TermsDialog`): abre quando `user.terms_version !== LEGAL_VERSION` — conta anterior aos termos (`null`, título "Termos de Uso") ou versão antiga ("Termos atualizados"). Sem X, Esc ou clique fora; saída = **Sair** (logout). Sucesso atualiza `user` → fecha sozinho.
 - **Prioridade**: `AuthMenu` segura `ReferralDialog` e `OnboardingDialog` enquanto `needsTerms`. Ver [[html-components#OnboardingDialog.tsx]].
+- **Evento dos times**: reaceite vira etapa dentro do modal do evento (`gate`); `TermsDialog` espera o evento aberto e o resgate da escolha guardada. Ver [[evento-times#Nada por cima]].
 - `AuthProvider.acceptTerms` segue padrão `sessionVersion` (resposta de sessão antiga não sobrescreve usuário).
+
+Evento dos times: `cidoe:club-pending` (`{ club, at }`) guarda o time que o visitante escolheu antes de entrar, até um login resgatar ou 30 dias. Linha própria na tabela de armazenamento da Política. Só slug do time público + data; nada pessoal. Ver [[evento-times#Recompensa do visitante]].
 
 Vídeo de apresentação sob demanda: `cidoe:intro-video-seen` deixou de ser usado e foi retirado da tabela de armazenamento; chaves antigas não são apagadas. Sem finalidade nova de tratamento de dados.
 
