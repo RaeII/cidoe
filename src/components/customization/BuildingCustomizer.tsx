@@ -467,7 +467,7 @@ export function BuildingCustomizer({ catalog, customization, textureSettings, on
             );
           })}
         </div>
-        <p className="text-[13px] leading-[1.45] text-muted-foreground">Com mais de uma, o telão alterna nessa ordem.</p>
+        <p className="text-[13px] leading-[1.45] text-muted-foreground">{chosen.length ? "Com mais de uma, o telão alterna nessa ordem." : "Escolha as imagens do telão."}</p>
       </div>
       {chosen.length > 0 && <fieldset className="space-y-2.5">
         <legend className="mono-label">Nome</legend>
@@ -480,7 +480,7 @@ export function BuildingCustomizer({ catalog, customization, textureSettings, on
           ))}
         </div>
       </fieldset>}
-      <fieldset className="space-y-2.5">
+      {chosen.length > 0 && <fieldset className="space-y-2.5">
         <legend className="mono-label">Lado</legend>
         <div className="grid grid-cols-[minmax(0,1fr)_88px_minmax(0,1fr)] grid-rows-[auto_64px_auto] items-center justify-items-center gap-1.5">
           {SCREEN_SIDE_OPTIONS.map(({ value, label, cell }) => (
@@ -495,7 +495,7 @@ export function BuildingCustomizer({ catalog, customization, textureSettings, on
             {SCREEN_SIDE_OPTIONS.map(({ value, bar }) => <span key={value} className={cn("absolute", bar, customization.screenSide === value ? "bg-ambar" : "bg-primary/25")} />)}
           </span>
         </div>
-      </fieldset>
+      </fieldset>}
       {(customization.screenImages.length > 0 || changeClub) && <div className="flex flex-wrap items-center gap-3.5">
         {customization.screenImages.length > 0 && <Button type="button" variant="outline" onClick={() => onChange({ screenImages: [] })}>Remover telão</Button>}
         {changeClub && <Button type="button" variant="link" className="px-1" onClick={changeClub}>Trocar time</Button>}

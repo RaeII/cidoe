@@ -373,6 +373,12 @@ for (const status of [401, 403, 500]) {
   ui.render().close();
   assert.equal(saved(), "gremio", `${status} perdeu a escolha`);
 }
+// Falha passageira na troca e depois Manter: decidiu, escolha sai (não pergunta de novo no próximo login).
+ui = claimed({ mine: { club: "flamengo", canChange: true }, choose: async () => { throw new ApiError(500, "Falhou"); } });
+ui.button("Trocar para Grêmio").props.onClick();
+await settle();
+ui.render().button("Manter Flamengo").props.onClick();
+assert.equal(saved(), null, "Manter depois de falha passageira deixou a escolha guardada");
 // Definitiva (time indisponível): sai.
 ui = claimed({ choose: async () => { throw new ApiError(400, "Time indisponível."); } });
 await settle();
@@ -518,6 +524,8 @@ for (const link of ["flamengo", null, "gremio"]) {
   assert.equal(ui.title(), "Grêmio já é seu time", `Troca usada mostra o time (link ${link})`);
   assert.ok(ui.has("Montar telão"));
   assert.equal(ui.has("Trocar") || ui.has("Escolher outro time") || ui.has("Sim"), false, "Troca usada ainda oferece troca");
+  // Link de outro time: diz por que mostra o time atual.
+  assert.equal(/Você já usou sua troca de time/.test(text(ui.tree)), link === "flamengo", `Aviso da troca usada (link ${link})`);
 }
 console.log("Troca: confirmação atual → novo, manter, trocar, escolha da lista, troca usada sem opção OK.");
 

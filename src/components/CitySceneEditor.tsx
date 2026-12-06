@@ -778,7 +778,7 @@ export function CitySceneEditor() {
       )}
       {/* Evento dos times pode ainda estar baixando (sem diálogo no DOM): saída e aviso esperam ele fechar. */}
       {booted && clubEvent === null && <ExitIntentDialog onSignup={() => setAuthOpen(true)} />}
-      {booted && <ProjectStatusDialog open={statusOpen && clubEvent === null && selectedBuildingId === null && !contributeOpen} onClose={() => setStatusOpen(false)} onSignup={() => setAuthOpen(true)} />}
+      {booted && <ProjectStatusDialog open={statusOpen && clubEvent === null && selectedBuildingId === null && infoBuildingId === null && !contributeOpen} onClose={() => setStatusOpen(false)} onSignup={() => setAuthOpen(true)} />}
       {booted && (loadState.status !== "ready" || !donationsApplied) && (
         <DonationLoadOverlay state={loadState} onRetry={retry} />
       )}

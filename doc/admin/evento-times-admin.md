@@ -45,7 +45,7 @@ Abaixo do card Evento, Radix `Tabs` com utilitário `tab` (`TAB` no arquivo). **
 - **Imagens** (`N/12`): grade 3 colunas, 1ª com selo **Capa** (miniatura da lista do modal). Cada ação grava na hora:
   - **Adicionar imagem**: aceita várias, enviadas uma por vez na ordem; para no primeiro erro. Desabilita em 12.
   - **Trocar**: mesmo número → telões que usam a imagem mostram a nova (cena em ≤5 min, cache da API; painel/modais na hora pelo `?v=`).
-  - **Remover**: lixeira → confirmação inline (**Remover**/**Cancelar**). Sai de todos os telões. Números não renumeram: capa passa para a primeira que sobrou.
+  - **Remover**: lixeira → confirmação inline (**Remover**/**Cancelar**). Sai de todos os telões. Números não renumeram: capa passa para a primeira que sobrou. Última imagem de time com torcedor: API recusa (`409`, mensagem na tela) — time sem imagem sai do catálogo e torcedor pareceria sem time. Trocar a imagem ou excluir o time.
 - Arquivo: JPG, PNG ou WebP até 10 MB, até 5000 px. `encodeClubImage` (`src/lib/image.ts`): recorte central quadrado (telão estica em 128×128 LEDs) → 256 px + miniatura 96 px, WebP pelo canvas (navegador sem encoder WebP manda PNG). Sem dependência de imagem no back; back confere assinatura × tipo e teto (300 KB / 60 KB).
 - Busy: fieldset desabilitado, sem fechar durante gravação.
 

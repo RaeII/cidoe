@@ -25,7 +25,7 @@ Pré-lançamento (`IS_PRELAUNCH`): cena usa sempre os 480 seeds do front, iguais
 
 | Arquivo | Papel |
 | --- | --- |
-| `src/api/http.ts` | Instância axios. `baseURL = VITE_API_URL ?? "/api"`. Normaliza erro → `ApiError {status, message}`. |
+| `src/api/http.ts` | Instância axios. `baseURL = VITE_API_URL ?? "/api"`. Normaliza erro → `ApiError {status, message}`. `message` = da API; sem resposta → "Sem conexão. Tente de novo."; resposta sem `message` → "Erro no servidor. Tente de novo." (texto do axios, inglês, nunca vai pra tela). |
 | `src/api/donationApi.ts` | `fetchDonationSnapshot()` — busca snapshot, mapeia tuplas → objetos. Pré-lançamento não pede `/donation/customizations` (aparência é local). `prefetchDonationSnapshot()` — disparado no `main.tsx` (rota `/`), em paralelo ao chunk da cena. `loadDonationSnapshot()` — 1ª carga reaproveita essa promessa (e o progresso); resolvida, some. `saveDonationCustomization(id, customization)` — gravação local no balde do navegador; nenhuma escrita HTTP. Tipos `DonationRecord`/`City`/`Ong`/`DonationDataset`. |
 | `src/api/regions.ts` | `UF_REGION` (27 UFs → 5 regiões) + `REGIONS`. Região é função fixa da UF — não vem do backend. |
 | `src/components/hooks/useDonations.ts` | Hook. Carrega snapshot (`loadDonationSnapshot`; marca `cidoe:dados`), guarda dataset, aplica filtro (`useMemo`), expõe `loadState`/`donations`/`allDonations` (sem filtro)/`cities`/`ongs`/`savedCustomizations`/`filter`/`setFilter`/`retry`. |

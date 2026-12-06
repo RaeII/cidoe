@@ -75,7 +75,9 @@ assert.equal(emptyScreen.match(/src="\/api\/club\/images\/gremio\/[1-3]\?v=1"/g)
 assert.doesNotMatch(emptyScreen, /club\/images\/(?!gremio)/, "Imagem de outro time");
 assert.doesNotMatch(emptyScreen, /Remover telão|Trocar time/, "Remover/Trocar sem telão nem troca");
 assert.doesNotMatch(emptyScreen, /<legend[^>]*>Nome</, "Escolha do nome sem imagem no telão");
-assert.match(emptyScreen, /checked="" value="front"/, "Lado padrão não é a frente");
+assert.doesNotMatch(emptyScreen, /<legend[^>]*>Lado</, "Lado sem imagem no telão");
+assert.match(emptyScreen, /Escolha as imagens do telão\./, "Telão vazio sem convite para escolher");
+assert.match(render({ ...props, catalog: screenCatalog, club: "gremio", customization: { ...customization, screenImages: ["gremio/1"] } }), /checked="" value="front"/, "Lado padrão não é a frente");
 assert.match(render({ ...props, catalog: screenCatalog, club: "gremio", onChangeClub: () => {} }), /Trocar time/);
 const many = render({ ...props, catalog: screenCatalog, club: "bahia" });
 assert.equal(many.match(/aria-label="Bahia, imagem \d"/g)?.length, 6, "Time com mais imagens mostra todas");

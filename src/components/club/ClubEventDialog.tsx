@@ -57,7 +57,7 @@ function ClubExample({ club, reward }: { club: Club; reward: ClubReward }) {
 function ClubCard({ club, label, next = false }: { club: Club; label: string; next?: boolean }) {
   return (
     <figure className="min-w-0 flex-1 text-center">
-      <div className={cn("mx-auto aspect-square w-full max-w-28 pixel pixel-thin bg-tinta p-1.5", next ? "pixel-ink-verde" : "opacity-60 grayscale")}>
+      <div className={cn("mx-auto aspect-square w-full max-w-28 pixel pixel-thin bg-tinta p-1.5", next ? "pixel-ink-verde" : "opacity-60")}>
         <img src={club.images[0].url} alt="" width={256} height={256} decoding="async" className="size-full object-contain" />
       </div>
       <figcaption className="mt-2">
@@ -212,6 +212,7 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
     setCandidateSlug(club.slug);
     setPicking(false);
     setClaiming(false);
+    setKeepPending(false);
     setQuery("");
     setError(null);
   }
@@ -219,6 +220,7 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
   function openList() {
     setPicking(true);
     setClaiming(false);
+    setKeepPending(false);
     setError(null);
   }
 
@@ -283,7 +285,7 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
               {view === "list" && <>
                 <div className="space-y-4">
                   <DialogTitle className="text-center">Escolha seu time</DialogTitle>
-                  <DialogDescription className="sr-only">Seu time ganha imagens para o telão do seu edifício.</DialogDescription>
+                  <DialogDescription className={current ? "sr-only" : "text-center"}>Ganhe imagens do time para o telão do seu edifício.</DialogDescription>
                   <Input type="search" aria-label="Buscar time" placeholder="Buscar time" autoComplete="off" enterKeyHint="search"
                     value={query} onChange={(event) => setQuery(event.target.value)} />
                 </div>
@@ -312,7 +314,7 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
               {view === "offer" && !autoClaim && <>
                 <div className="text-center">
                   <DialogTitle className="text-[28px] sm:text-[32px]">{shown.name} é seu time?</DialogTitle>
-                  <DialogDescription className="mt-2">Imagens para o telão do seu edifício.</DialogDescription>
+                  <DialogDescription className="mt-2">Ganhe imagens do time para o telão do seu edifício.</DialogDescription>
                 </div>
                 <ClubImages club={shown} />
                 {error && <ErrorLine>{error}</ErrorLine>}
@@ -339,7 +341,7 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
                   <Button className="w-full" size="lg" disabled={saving} onClick={() => void accept()}>
                     {saving ? <><BlockLoader />Salvando…</> : <span className="min-w-0 truncate">Trocar para {shown.name}</span>}
                   </Button>
-                  <Button className="w-full" variant="outline" disabled={saving} onClick={close}><span className="min-w-0 truncate">Manter {current!.name}</span></Button>
+                  <Button className="w-full" variant="outline" disabled={saving} onClick={() => { clearPendingClub(); onClose(); }}><span className="min-w-0 truncate">Manter {current!.name}</span></Button>
                   <Button className="w-full" variant="ghost" disabled={saving} onClick={openList}>Escolher outro time</Button>
                 </div>
               </>}
@@ -359,7 +361,7 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
               {view === "mine" && <>
                 <div className="text-center">
                   <DialogTitle className="text-[28px] sm:text-[32px]">{shown.name} já é seu time</DialogTitle>
-                  <DialogDescription className="mt-2">{rewardText}</DialogDescription>
+                  <DialogDescription className="mt-2">{candidate && candidate.slug !== shown.slug ? "Você já usou sua troca de time." : rewardText}</DialogDescription>
                 </div>
                 <ClubExample club={shown} reward={reward} />
                 {error && <ErrorLine>{error}</ErrorLine>}

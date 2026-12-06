@@ -42,6 +42,8 @@ assert.equal(local.readLocalBuildings(2)[0].value, 5.1, "Aumento não alcança o
 local.saveLocalCustomization(id, { color: "#112233", signText: "Local" });
 const profile = { name: "Meu edifício", description: "Teste", image: "data:image/jpeg;base64,AA==" };
 local.saveLocalProfile(id, profile);
+local.saveLocalCustomization(-1_000_007, { color: "#445566" }); // seed editado no navegador não puxa o id dos simulados
+assert.equal(local.simulateContribution(5, contribution, city), -2, "Id com aparência de outra conta no navegador: edifício novo herdaria a aparência dela");
 local.writeLocalValue(1, "scene:environment", { night: true });
 local = loadLocal();
 assert.equal(local.readLocalBuildings(1)[0].value, 10.3, "Remontagem/reload preserva edifício");

@@ -58,6 +58,9 @@ const SEED_CITIES: City[] = [
 // Enche a grade 3×3 de quadras que a cena sempre desenha (central 7×7 + 8 de 8×8).
 const SEED_COUNT = 480;
 
+/** Seeds: `SEED_ID - índice`, bem abaixo dos simulados (-1, -2…). */
+const SEED_ID = -1_000_000;
+
 /** Cidade inicial do pré-lançamento: edifícios fixos só no front. IDs bem abaixo dos locais (-1…-3). */
 export function createSeedBuildings(ongs: readonly { id: number }[]): LocalBuilding[] {
   return Array.from({ length: SEED_COUNT }, (_, index) => {
@@ -65,7 +68,7 @@ export function createSeedBuildings(ongs: readonly { id: number }[]): LocalBuild
     const value = Math.round(5 + 595 * (1 - index / SEED_COUNT) ** 3);
     const city = SEED_CITIES[index % SEED_CITIES.length];
     const ongId = ongs.length ? ongs[index % ongs.length].id : 0;
-    return { id: -1_000_000 - index, value, cityId: city.id, city, ongId, ongIds: ongs.length ? [ongId] : [] };
+    return { id: SEED_ID - index, value, cityId: city.id, city, ongId, ongIds: ongs.length ? [ongId] : [] };
   });
 }
 
@@ -143,8 +146,12 @@ export function simulateContribution(userId: number, contribution: Contribution,
     if (!city || city.id !== contribution.cityId || !Number.isSafeInteger(city.id) || city.id <= 0) {
       throw new Error("Escolha uma cidade.");
     }
-    // IDs negativos não colidem com os registros públicos do banco.
-    donationId = Math.min(0, ...buildings.map((building) => building.id)) - 1;
+    // IDs negativos não colidem com os registros públicos do banco. Aparência e perfil ficam no navegador
+    // (chave `guest`, todas as contas): id já usado ali por outra conta herdaria a aparência dela.
+    const taken = [...buildings.map((building) => building.id),
+      ...Object.keys(readLocalValue(null, "customizations", {})).map(Number),
+      ...Object.keys(readLocalValue(null, "profiles", {})).map(Number)].filter((id) => id < 0 && id > SEED_ID);
+    donationId = Math.min(0, ...taken) - 1;
     buildings.push({ id: donationId, value: cents / 100, cityId: city.id, city,
       ongId: contribution.ongId, ongIds: [contribution.ongId], shares: [[contribution.ongId, cents / 100]] });
   } else {
