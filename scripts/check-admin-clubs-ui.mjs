@@ -138,6 +138,7 @@ let fanList = [fan(11, "ana", "Ana Souza", "flamengo", "Flamengo", false), fan(1
 const uploads = [];
 const adminCalls = [];
 const findClub = (slug) => state.clubs.find((club) => club.slug === slug);
+let failEvent = false;
 function decode(dataUrl, max) {
   const match = /^data:image\/webp;base64,(.+)$/.exec(dataUrl ?? "");
   const buf = match && Buffer.from(match[1], "base64");
@@ -147,7 +148,11 @@ function adminApi(method, path, body, params) {
   const input = body ? JSON.parse(body) : {};
   if (path === "/api/admin/auth/me") return [200, { data: { id: 1, username: "admin", email: "admin@cidoe.test", is_admin: true, is_active: true }, expiresIn: 3600 }];
   if (path === "/api/admin/club-event" && method === "GET") return [200, { data: state }];
-  if (path === "/api/admin/club-event" && method === "PUT") { state.isActive = input.isActive; return [200, { data: { isActive: state.isActive } }]; }
+  if (path === "/api/admin/club-event" && method === "PUT") {
+    if (failEvent) { failEvent = false; return [500, { message: "Falha ao alterar o evento." }]; }
+    state.isActive = input.isActive;
+    return [200, { data: { isActive: state.isActive } }];
+  }
   if (path === "/api/admin/club-event/clubs" && method === "POST") {
     if (findClub(input.slug) || state.clubs.some((club) => club.name.toLowerCase() === input.name.toLowerCase())) return [409, { message: "Já existe um time com esse slug ou nome." }];
     const club = team(input.slug, input.name, 0, input.isActive, 0, input.nickname ?? null);
@@ -300,7 +305,13 @@ await evaluate(`document.querySelector("#club-event-active").click()`);
 await waitFor(`document.querySelector("#club-event-active")?.getAttribute("aria-checked") === "false"`, "evento desligado");
 assert.equal(state.isActive, false);
 await waitFor(`document.body.innerText.includes("Evento desligado.")`, "aviso de evento desligado");
-console.log("Evento: números, menu, link da lista copiado e liga/desliga OK.");
+// Erro do interruptor em aviso flutuante (visível com a lista rolada), e o interruptor volta.
+failEvent = true;
+await evaluate(`document.querySelector("#club-event-active").click()`);
+await waitFor(`document.body.innerText.includes("Falha ao alterar o evento.")`, "erro do interruptor");
+assert.equal(await evaluate(`[...document.querySelectorAll("ol li")].some((t) => t.innerText.includes("Falha ao alterar o evento.") && !t.closest("main"))`), true, "erro do interruptor fora do aviso flutuante");
+assert.equal(await evaluate(`document.querySelector("#club-event-active").getAttribute("aria-checked")`), "false", "interruptor ficou ligado com erro");
+console.log("Evento: números, menu, link da lista copiado, liga/desliga e erro em aviso flutuante OK.");
 
 // --- Times: busca, copiar link, ativar/desativar ---
 await typeInto('input[aria-label="Buscar time"]', "gre");
@@ -313,6 +324,7 @@ await click("Time ativo: Grêmio");
 await waitFor(`document.body.innerText.includes("Grêmio: desativado.")`, "Grêmio desativado");
 assert.equal(findClub("gremio").isActive, false);
 assert.match(await evaluate(`document.querySelector("main ul > li").innerText`), /Inativo/);
+assert.equal(await evaluate(`!!document.querySelector('[aria-label="Copiar link: Grêmio"]')`), false, "Copiar link em time inativo");
 await typeInto('input[aria-label="Buscar time"]', "");
 console.log("Times: busca, link do time copiado e ativar/desativar OK.");
 

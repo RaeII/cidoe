@@ -4,9 +4,12 @@
 // do link, troca por posição; escolha guardada do visitante (lib/clubPending: validade, valor
 // corrompido, storage bloqueado); e o modal real (ClubEventDialog) em todos os estados: catálogo
 // carregando/erro, evento desligado, visitante escolhe → login com a recompensa (desktop ao lado,
-// mobile antes) → resgate sozinho ao entrar, resgate depois do login (`claim`) com conta sem time,
-// com outro time, troca usada, falha passageira (escolha fica) e definitiva (sai), carregando, erro,
-// oferta, lista, meu time, conquista, troca usada, time inativo, 409 e fechar durante o salvamento; e a
+// mobile antes) → resgate sozinho ao entrar, resgate depois do login fora do modal (pede o Sim de novo:
+// computador compartilhado) com conta sem time, com outro time, troca usada, falha passageira (escolha
+// fica), definitiva (sai), evento encerrado (403: tela própria, relê o catálogo) e time que saiu (400:
+// relê o catálogo), Trocar time (lista) sem mexer na escolha guardada, carregando, erro, oferta, lista,
+// meu time, conquista, troca usada, time inativo, 409 e fechar durante o salvamento; useMyClub relê ao
+// abrir o modal (time escolhido em outro aparelho) sem apagar o telão; e a
 // recompensa (conquista e "já é seu time"): exemplo no telão (BuildingPreview lazy, parado, primeiras
 // imagens do time sobre o visual do edifício alvo, grade sem WebGL) e o destino (Montar telão, Erguer
 // edifício, Voltar ao telão) que consome a escolha guardada.
@@ -79,6 +82,7 @@ const fixture = [
   team("ponte-preta", "Ponte Preta"), team("santos", "Santos", [1, 2, 3], false), team("sao-bernardo", "São Bernardo"),
   team("sao-caetano", "São Caetano"), team("sao-jose-rs", "São José-RS"), team("sao-luiz-ijui", "São Luiz"),
   team("sao-paulo", "São Paulo", [2, 5, 9]), team("vasco", "Vasco", [1, 2]),
+  { ...team("athletico-pr", "Athletico Paranaense"), nickname: "Furacão" }, team("atletico-mg", "Atlético Mineiro"),
 ];
 const activeCount = fixture.filter((club) => club.isActive).length;
 assert.equal(clubs.findClub(fixture, " Gremio "), fixture[2], "Slug do link normaliza caixa/espaço");
@@ -95,6 +99,8 @@ assert.ok(names("preta").includes("Ponte Preta"), "Prefixo de palavra do meio");
 assert.equal(names("GRÊMIO")[0], "Grêmio");
 assert.deepEqual(names("zzz"), []);
 assert.ok(names("ense").includes("Chapecoense"), "Trecho no meio entra depois");
+assert.deepEqual(names("atletico"), ["Athletico Paranaense", "Atlético Mineiro"], "\"atletico\" acha Athletico (th = t)");
+assert.deepEqual(names("furacao"), ["Athletico Paranaense"], "Busca pelo apelido");
 const remap = (keys, slug) => clubs.remapScreenImages(fixture, keys, slug);
 assert.deepEqual(remap(["gremio/3", "gremio/1"], "flamengo"), ["flamengo/3", "flamengo/1"], "Mesma posição, ordem mantida");
 assert.deepEqual(remap(["gremio/3", "gremio/2"], "sao-paulo"), ["sao-paulo/9", "sao-paulo/5"], "Posição, não número (buracos)");
@@ -154,13 +160,13 @@ const TEXTURES = { facade: "tijolo" };
 const REWARD_LABEL = { back: "Voltar ao telão", screen: "Montar telão", build: "Erguer edifício" };
 const REWARD_TEXT = { back: "Imagens do time para o telão do seu edifício.", screen: "Imagens do time para o telão do seu edifício.", build: "Erga um edifício para exibir o time no telão." };
 
-function mount({ user = { id: 7 }, authLoading = false, mine: mineInit = {}, initialClub = null, startPicking, claim, gate, choose,
+function mount({ user = { id: 7 }, authLoading = false, mine: mineInit = {}, initialClub = null, startPicking, gate, choose,
   mobile = false, catalog = { isActive: true, clubs: fixture }, catalogError = null, reward: action = "screen" } = {}) {
   const auth = { user, isLoading: authLoading };
   const props = { gate };
   const slots = [];
   let cursor = 0;
-  const calls = { choose: [], chosen: [], retry: 0, close: 0, catalogRetry: 0, use: 0, preview: [] };
+  const calls = { choose: [], chosen: [], retry: 0, close: 0, catalogRetry: 0, catalogRefresh: 0, use: 0, preview: [] };
   const reward = { action, label: REWARD_LABEL[action], look: LOOK, textureSettings: TEXTURES, onUse: () => { calls.use += 1; } };
   const mine = { club: null, canChange: true, ready: true, error: null, ...mineInit,
     retry: () => { calls.retry += 1; },
@@ -188,7 +194,8 @@ function mount({ user = { id: 7 }, authLoading = false, mine: mineInit = {}, ini
       "@/lib/clubPending": pending,
       "@/components/IntroVideoDialog": { SplitDialogContent: "SplitDialogContent" },
       "@/components/hooks/useMyClub": { useMyClub: () => mine },
-      "@/components/hooks/useClubCatalog": { useClubCatalog: () => ({ catalog, error: catalogError, retry: () => { calls.catalogRetry += 1; } }) },
+      "@/components/hooks/useClubCatalog": { useClubCatalog: () => ({ catalog, error: catalogError, retry: () => { calls.catalogRetry += 1; },
+        refresh: () => { calls.catalogRefresh += 1; } }) },
       "@/lib/clubs": clubs,
       "@/lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
       "@/components/pass/RewardConfetti": { RewardConfetti: "RewardConfetti" },
@@ -204,7 +211,7 @@ function mount({ user = { id: 7 }, authLoading = false, mine: mineInit = {}, ini
   const Dialog = context.exports.default;
   const render = () => {
     cursor = 0;
-    return Dialog({ initialClub, startPicking, claim, gate: props.gate, loginPanel: React.createElement("AuthPanel"), onChosen: (remap) => calls.chosen.push(remap), reward, onClose: () => { calls.close += 1; } });
+    return Dialog({ initialClub, startPicking, gate: props.gate, loginPanel: React.createElement("AuthPanel"), onChosen: (remap) => calls.chosen.push(remap), reward, onClose: () => { calls.close += 1; } });
   };
   const ui = {
     tree: render(), calls, mine, auth, props,
@@ -346,19 +353,25 @@ ui.render();
 assert.deepEqual(ui.calls.choose, ["gremio"], "Etapa concluída sem resgate");
 console.log("Login no modal: resgate sozinho, troca pergunta, troca usada mostra o time, etapa obrigatória antes OK.");
 
-// Resgate depois de login fora do modal (AuthMenu abre com `claim`).
+// Resgate depois de login fora do modal: AuthMenu abre como um link e pede o Sim de novo (computador
+// compartilhado: escolha de outra pessoa não grava sozinha na conta que entrou).
 const claimed = (extra = {}) => {
   store.clear();
   pending.savePendingClub("gremio");
-  return mount({ initialClub: "gremio", claim: true, ...extra });
+  return mount({ initialClub: "gremio", ...extra });
 };
 ui = claimed();
-assert.deepEqual(ui.calls.choose, ["gremio"], "claim não gravou");
+assert.deepEqual([ui.title(), ui.calls.choose], ["Grêmio é seu time?", []], "Resgate gravou sem o Sim");
+ui.close();
+assert.equal(saved(), null, "Conta que entrou recusou e a escolha ficou guardada");
+ui = claimed();
+ui.button("Sim, é meu time").props.onClick();
 await settle();
 assert.deepEqual([ui.render().title(), saved()], ["Você ganhou!", null]);
 assert.equal(claimed({ mine: { club: "flamengo", canChange: true } }).title(), "Deseja trocar seu time?");
 // Falha passageira: erro na tela, sem repetir sozinho, escolha fica para o próximo login.
 ui = claimed({ choose: async () => { throw new Error("rede"); } });
+ui.button("Sim, é meu time").props.onClick();
 await settle();
 ui.render();
 assert.equal(ui.title(), "Grêmio é seu time?", "Falha não voltou para a oferta");
@@ -369,20 +382,40 @@ ui.close();
 assert.equal(saved(), "gremio", "Falha passageira perdeu a escolha");
 for (const status of [401, 403, 500]) {
   ui = claimed({ choose: async () => { throw new ApiError(status, "Falhou"); } });
+  ui.button("Sim, é meu time").props.onClick();
   await settle();
   ui.render().close();
   assert.equal(saved(), "gremio", `${status} perdeu a escolha`);
 }
+// Evento encerrado com catálogo em cache dizendo ligado (403): tela própria, relê o catálogo e não
+// fecha sozinha quando a releitura chega desligada.
+const stale = { isActive: true, clubs: fixture };
+ui = claimed({ catalog: stale, choose: async () => { throw new ApiError(403, "O evento dos times está encerrado."); } });
+ui.button("Sim, é meu time").props.onClick();
+await settle();
+stale.isActive = false;
+ui.render();
+assert.deepEqual([ui.title(), ui.calls.catalogRefresh, ui.calls.close], ["Evento dos times encerrado", 1, 0], "403 sem tela de encerrado (ou fechou sozinho)");
+assert.equal(ui.has("Sim, é meu time"), false, "Encerrado ainda oferece o time");
+ui.button("Fechar").props.onClick();
+assert.deepEqual([ui.calls.close, saved()], [1, "gremio"], "Fechar o encerrado perdeu a escolha");
 // Falha passageira na troca e depois Manter: decidiu, escolha sai (não pergunta de novo no próximo login).
 ui = claimed({ mine: { club: "flamengo", canChange: true }, choose: async () => { throw new ApiError(500, "Falhou"); } });
 ui.button("Trocar para Grêmio").props.onClick();
 await settle();
 ui.render().button("Manter Flamengo").props.onClick();
 assert.equal(saved(), null, "Manter depois de falha passageira deixou a escolha guardada");
-// Definitiva (time indisponível): sai.
-ui = claimed({ choose: async () => { throw new ApiError(400, "Time indisponível."); } });
+// Definitiva (time indisponível): sai, e o catálogo relido tira o time da tela (lista com o erro).
+const left = { isActive: true, clubs: fixture.map((club) => ({ ...club })) };
+ui = claimed({ catalog: left, choose: async () => { throw new ApiError(400, "Time indisponível."); } });
+ui.button("Sim, é meu time").props.onClick();
 await settle();
-ui.render().close();
+assert.equal(ui.calls.catalogRefresh, 1, "400 não releu o catálogo");
+left.clubs.find((club) => club.slug === "gremio").isActive = false;
+ui.render();
+assert.equal(ui.title(), "Escolha seu time", "Time que saiu seguiu oferecido");
+assert.match(text(ui.tree), /Time indisponível/, "Lista sem o erro do time que saiu");
+ui.close();
 assert.equal(saved(), null, "400 deixou a escolha guardada");
 // Sem resposta: evento desligado, catálogo com erro, time carregando ou com erro → fica.
 ui = claimed({ catalog: { isActive: false, clubs: fixture } });
@@ -393,10 +426,24 @@ claimed({ mine: { ready: false } }).close();
 assert.equal(saved(), "gremio", "Time carregando perdeu a escolha");
 claimed({ mine: { ready: false, error: "Falhou" } }).close();
 assert.equal(saved(), "gremio", "Erro do time perdeu a escolha");
+// Trocar time (lista) com escolha guardada esperando: quem abriu nem a viu. Fechar ou Manter não mexe;
+// gravar outro time vence (decisão mais recente).
+ui = claimed({ initialClub: null, startPicking: true, mine: { club: "flamengo", canChange: true } });
+ui.close();
+assert.equal(saved(), "gremio", "Trocar time fechado perdeu a escolha guardada");
+ui = claimed({ initialClub: null, startPicking: true, mine: { club: "flamengo", canChange: true } });
+ui.clubButtons().find((node) => text(node.props.children) === "Vasco").props.onClick();
+ui.render().button("Manter Flamengo").props.onClick();
+assert.equal(saved(), "gremio", "Manter no Trocar time perdeu a escolha guardada");
+ui = claimed({ initialClub: null, startPicking: true, mine: { club: "flamengo", canChange: true } });
+ui.clubButtons().find((node) => text(node.props.children) === "Vasco").props.onClick();
+ui.render().button("Trocar para Vasco").props.onClick();
+await settle();
+assert.deepEqual([ui.render().title(), saved()], ["Você ganhou!", null], "Troca gravada deixou a escolha antiga guardada");
 // Time desativado depois da escolha: lista, e a escolha da lista pede confirmação (não grava sozinha).
 store.clear();
 pending.savePendingClub("santos");
-ui = mount({ initialClub: "santos", claim: true });
+ui = mount({ initialClub: "santos" });
 assert.equal(ui.title(), "Escolha seu time");
 ui.clubButtons().find((node) => text(node.props.children) === "Flamengo").props.onClick();
 assert.equal(ui.render().title(), "Flamengo é seu time?");
@@ -411,7 +458,7 @@ ui.button("Sim, é meu time").props.onClick();
 await settle();
 assert.equal(saved(), null, "Escolha antiga sobreviveu a uma escolha nova");
 store.clear();
-console.log("Resgate (claim): sem time grava, falha passageira fica, definitiva sai, sem resposta fica, time desativado pede confirmação OK.");
+console.log("Resgate: pede o Sim de novo, falha passageira fica, encerrado (403) e time que saiu (400) releem o catálogo, Trocar time não mexe na escolha, time desativado pede confirmação OK.");
 
 // Etapa obrigatória da conta (reaceite dos termos) vem antes de tudo, inclusive do time carregando.
 ui = mount({ initialClub: "gremio", gate: React.createElement("TermsPanel"), mine: { ready: false } });
@@ -600,3 +647,32 @@ assert.equal(ui.title(), "Deseja trocar seu time?");
 find(ui.tree, (node) => node.type === "Dialog")[0].props.onOpenChange(false);
 assert.equal(ui.calls.close, 1);
 console.log("409 e fechar durante o salvamento OK.");
+
+// useMyClub: telão lê o que tem; modal do evento (`since` = hora que abriu) relê do servidor — time
+// escolhido em outro aparelho não pode virar oferta que gasta a troca sem perguntar.
+{
+  let server = { club: null, canChange: true };
+  let gets = 0;
+  const hookJs = ts.transpileModule(readFileSync("src/components/hooks/useMyClub.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const hook = { exports: {} };
+  vm.runInNewContext(hookJs, { exports: hook.exports, Date, require: (name) => ({
+    react: { useEffect: (effect) => { effect(); }, useSyncExternalStore: (_subscribe, get) => get() },
+    "@/api/http": { ApiError },
+    "@/api/club/club.routes": { getMyClub: async () => { gets += 1; return { ...server }; }, chooseClub: async () => server },
+  })[name] });
+  const { useMyClub } = hook.exports;
+  assert.equal(useMyClub(7).ready, false);
+  await settle();
+  assert.deepEqual([useMyClub(7).ready, useMyClub(7).club, gets], [true, null, 1], "Primeira leitura");
+  server = { club: "flamengo", canChange: true }; // outro aparelho
+  assert.deepEqual([useMyClub(7).club, gets], [null, 1], "Telão releu sem o modal pedir");
+  await new Promise((resolve) => setTimeout(resolve, 2));
+  const opened = Date.now();
+  const stale = useMyClub(7, opened);
+  assert.deepEqual([stale.ready, stale.club, gets], [false, null, 2], "Modal usou o time em cache (ou não releu)");
+  assert.equal(useMyClub(7).ready, true, "Telão piscou carregando enquanto o modal relia");
+  await settle();
+  const fresh = useMyClub(7, opened);
+  assert.deepEqual([fresh.ready, fresh.club, gets], [true, "flamengo", 2], "Modal não viu o time do outro aparelho (ou releu de novo)");
+}
+console.log("useMyClub: modal relê ao abrir (outro aparelho), telão segue com o que tem OK.");

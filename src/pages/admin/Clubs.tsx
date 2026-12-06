@@ -241,7 +241,7 @@ function ClubEditor({ club: initial, onClose, onChanged }: {
           {status && <p role="status" className="text-sm text-secondary-foreground">{status}</p>}
           {error && <p role="alert" className="flex gap-2 text-sm text-destructive"><ErrorMark />{error}</p>}
           <DialogFooter>
-            {club && <Button type="button" variant="ghost" disabled={busy} className="sm:mr-auto" onClick={(event) => void copyLink(club.slug, event.currentTarget.parentElement ?? undefined)}><Copy />Copiar link</Button>}
+            {club?.isActive && images.length > 0 && <Button type="button" variant="ghost" disabled={busy} className="sm:mr-auto" onClick={(event) => void copyLink(club.slug, event.currentTarget.parentElement ?? undefined)}><Copy />Copiar link</Button>}
             <Button type="button" variant="outline" disabled={busy} onClick={onClose}>{club ? "Fechar" : "Cancelar"}</Button>
             <Button type="submit" disabled={busy || !canSave}>{saving && <BlockLoader />}{saving ? "Salvando…" : "Salvar"}</Button>
           </DialogFooter>
@@ -381,7 +381,6 @@ export default function Clubs() {
   const [term, setTerm] = useState("");
   const [editing, setEditing] = useState<AdminClub | "new" | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [toDelete, setToDelete] = useState<AdminClub | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -424,13 +423,12 @@ export default function Clubs() {
 
   async function toggleEvent(isActive: boolean) {
     setBusy("event");
-    setFeedback(null);
     try {
       const saved = await setClubEventActive(isActive);
       setData((current) => current && { ...current, isActive: saved });
-      setFeedback({ ok: true, text: saved ? "Evento ligado." : "Evento desligado." });
+      toast.success(saved ? "Evento ligado." : "Evento desligado.");
     } catch (err) {
-      setFeedback({ ok: false, text: errorMessage(err, "Não foi possível alterar o evento") });
+      toast.error(errorMessage(err, "Não foi possível alterar o evento"));
     } finally {
       setBusy(null);
     }
@@ -438,13 +436,12 @@ export default function Clubs() {
 
   async function toggleClub(club: AdminClub, isActive: boolean) {
     setBusy(club.slug);
-    setFeedback(null);
     try {
       const updated = await updateClub(club.slug, { isActive });
       putClub(updated);
-      setFeedback({ ok: true, text: `${updated.name}: ${isActive ? "ativado" : "desativado"}.` });
+      toast.success(`${updated.name}: ${isActive ? "ativado" : "desativado"}.`);
     } catch (err) {
-      setFeedback({ ok: false, text: errorMessage(err, "Não foi possível alterar o time") });
+      toast.error(errorMessage(err, "Não foi possível alterar o time"));
     } finally {
       setBusy(null);
     }
@@ -456,7 +453,7 @@ export default function Clubs() {
     setDeleteError(null);
     try {
       await deleteClub(toDelete.slug);
-      setFeedback({ ok: true, text: `${toDelete.name} foi excluído.` });
+      toast.success(`${toDelete.name} foi excluído.`);
       setToDelete(null);
       reload(); // participantes e trocas mudam junto
     } catch (err) {
@@ -556,7 +553,7 @@ export default function Clubs() {
                                 <div className="ml-auto flex items-center gap-2">
                                   {busy === club.slug && <BlockLoader />}
                                   <Switch checked={club.isActive} disabled={locked} aria-label={`Time ativo: ${club.name}`} onCheckedChange={(value) => void toggleClub(club, value)} />
-                                  <Button variant="ghost" size="icon-sm" aria-label={`Copiar link: ${club.name}`} onClick={(event) => void copyLink(club.slug, event.currentTarget.parentElement ?? undefined)}><Copy /></Button>
+                                  {club.isActive && club.images.length > 0 && <Button variant="ghost" size="icon-sm" aria-label={`Copiar link: ${club.name}`} onClick={(event) => void copyLink(club.slug, event.currentTarget.parentElement ?? undefined)}><Copy /></Button>}
                                   <Button variant="ghost" size="icon-sm" disabled={locked} aria-label={`Editar ${club.name}`} onClick={() => setEditing(club)}><Pencil /></Button>
                                   <Button variant="ghost" size="icon-sm" disabled={locked} className="text-destructive" aria-label={`Excluir ${club.name}`} onClick={() => { setDeleteError(null); setToDelete(club); }}><Trash2 /></Button>
                                 </div>
@@ -564,7 +561,6 @@ export default function Clubs() {
                             ))}
                           </ul>
                         )}
-                        {feedback && <p role={feedback.ok ? "status" : "alert"} className={`px-6 pt-4 text-sm ${feedback.ok ? "text-secondary-foreground" : "text-destructive"}`}>{feedback.text}</p>}
                         <p className="px-6 pt-4 mono-label text-muted-foreground">{plural(data.clubs.length, "time", "times")}</p>
                       </CardContent>
                     </Card>
@@ -581,7 +577,7 @@ export default function Clubs() {
       </SidebarInset>
       {editing !== null && <ClubEditor club={editing === "new" ? null : editing} onClose={() => setEditing(null)} onChanged={(club, message) => {
         putClub(club);
-        setFeedback({ ok: true, text: `${club.name}: ${message.charAt(0).toLowerCase()}${message.slice(1)}` });
+        toast.success(`${club.name}: ${message.charAt(0).toLowerCase()}${message.slice(1)}`);
       }} />}
       <Dialog open={toDelete !== null} onOpenChange={(open) => { if (!open && !deleting) setToDelete(null); }}>
         <DialogContent showCloseButton={!deleting}>

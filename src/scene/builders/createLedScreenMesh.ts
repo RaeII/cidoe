@@ -81,6 +81,8 @@ export type LedScreenEntry = {
   material: THREE.ShaderMaterial;
   spillMaterial: THREE.ShaderMaterial;
   textures: THREE.Texture[];
+  /** Imagens de pé no último tick: muda quando uma falha (time ou imagem excluídos). */
+  live: number;
   slide: number;
   fade: number;
 };
@@ -413,7 +415,7 @@ const BLANK = new THREE.DataTexture(new Uint8Array([0, 0, 0, 0]), 1, 1);
 BLANK.needsUpdate = true;
 let nightMode = false;
 
-type ScreenTexture = THREE.CanvasTexture & { userData: { average: THREE.Color } };
+type ScreenTexture = THREE.CanvasTexture & { userData: { average: THREE.Color; failed?: true } };
 const textureCache = new Map<string, ScreenTexture>();
 
 /**
@@ -462,7 +464,10 @@ function getScreenTexture(url: string): ScreenTexture {
     } catch {
       texture.userData.average.setRGB(0.2, 0.2, 0.2); // canvas protegido (file://): média neutra
     }
-  }, undefined, () => console.warn(`Telão: imagem não carregou (${url})`));
+  }, undefined, () => {
+    texture.userData.failed = true;
+    console.warn(`Telão: imagem não carregou (${url})`);
+  });
   return texture;
 }
 
@@ -752,7 +757,7 @@ export function createLedScreenMesh(
   const group = new THREE.Group();
   group.name = "ledScreen";
   group.add(mount);
-  return { group, frame, face, spill, material, spillMaterial, textures, slide: -1, fade: 1 };
+  return { group, frame, face, spill, material, spillMaterial, textures, live: textures.length, slide: -1, fade: 1 };
 }
 
 /**
@@ -760,14 +765,22 @@ export function createLedScreenMesh(
  * redesenha durante a cascata (0,8 s a cada 7 s), não uma vez por telão. true = mudou.
  */
 export function tickLedScreen(entry: LedScreenEntry, elapsedSeconds: number): boolean {
-  const count = entry.textures.length;
-  if (count < 2) return false;
-  const slide = Math.floor(elapsedSeconds / LED_SCREEN_SLIDE_SECONDS);
-  const fade = Math.min(1, (elapsedSeconds - slide * LED_SCREEN_SLIDE_SECONDS) / LED_SCREEN_FADE_SECONDS);
+  // Imagem que não carregou (time ou imagem excluídos) sai do ciclo; nenhuma de pé, o telão some.
+  const textures = (entry.textures as ScreenTexture[]).filter((texture) => !texture.userData.failed);
+  const count = textures.length;
+  const reset = count !== entry.live;
+  if (reset) {
+    entry.live = count;
+    entry.slide = -1;
+    entry.group.children[0].visible = count > 0;
+  }
+  if (count === 0 || (count === 1 && !reset)) return reset;
+  const slide = count < 2 ? 0 : Math.floor(elapsedSeconds / LED_SCREEN_SLIDE_SECONDS);
+  const fade = count < 2 ? 1 : Math.min(1, (elapsedSeconds - slide * LED_SCREEN_SLIDE_SECONDS) / LED_SCREEN_FADE_SECONDS);
   if (slide === entry.slide && fade === entry.fade) return false;
   if (slide !== entry.slide) {
-    const previous = entry.textures[(((slide - 1) % count) + count) % count] as ScreenTexture;
-    const next = entry.textures[((slide % count) + count) % count] as ScreenTexture;
+    const previous = textures[(((slide - 1) % count) + count) % count];
+    const next = textures[((slide % count) + count) % count];
     entry.material.uniforms.uMapA.value = previous;
     entry.material.uniforms.uMapB.value = next;
     entry.spillMaterial.uniforms.uColorA.value = previous.userData.average;

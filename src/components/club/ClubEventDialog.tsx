@@ -17,7 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 
 const Preview = lazy(() => import("@/components/three/BuildingPreview").then((module) => ({ default: module.BuildingPreview })));
 
-type View = "loading" | "error" | "login" | "gate" | "list" | "offer" | "switch" | "mine" | "won";
+type View = "loading" | "error" | "ended" | "login" | "gate" | "list" | "offer" | "switch" | "mine" | "won";
 /** Logado viu o próprio time e decidiu: fechar aqui consome a escolha guardada do visitante. */
 const DECIDED: readonly View[] = ["list", "offer", "switch", "mine", "won"];
 
@@ -95,19 +95,18 @@ function ErrorLine({ children }: { children: ReactNode }) {
  * Evento dos times. Link `?time=<slug>` propõe o time; aceita ou escolhe outro e ganha as imagens do
  * telão. Visitante escolhe igual: a escolha fica guardada no navegador (`lib/clubPending`) e o login
  * aparece aqui mesmo, com a recompensa ao lado (desktop) ou antes (mobile); entrou, grava sozinho.
- * Login fora daqui: AuthMenu reabre com `claim`. Uma troca depois da escolha: usada, o botão some.
+ * Login fora daqui: AuthMenu reabre com o time guardado, que pede o sim de novo (computador
+ * compartilhado: quem entrou é que confirma). Uma troca depois da escolha: usada, o botão some.
  * Já tem time: link de outro time pede confirmação da troca (atual → novo); mesmo time mostra que já
  * é dele. Conquista e "já é seu time" mostram o exemplo no telão e levam até ele (`reward`). Times e
  * imagens vêm do catálogo (admin em /dale/times); evento desligado fecha sem aparecer. Montado sob
  * demanda (lazy) pelo AuthMenu.
  */
-export default function ClubEventDialog({ initialClub, startPicking = false, claim = false, loginPanel, gate, onChosen, reward, onClose }: {
+export default function ClubEventDialog({ initialClub, startPicking = false, loginPanel, gate, onChosen, reward, onClose }: {
   /** Slug do link; ausente, desconhecido ou time inativo: lista (sem time) ou o time atual. */
   initialClub: string | null;
-  /** Abre direto na lista (Trocar time no telão). */
+  /** Abre direto na lista (Trocar time no telão). Não mexe na escolha guardada: quem abriu nem a viu. */
   startPicking?: boolean;
-  /** Resgate da escolha guardada (`initialClub`): sem time, grava sem perguntar de novo. */
-  claim?: boolean;
   /** `AuthPanel` com a indicação do link, montado no lugar do conteúdo. */
   loginPanel: ReactNode;
   /** Etapa obrigatória da conta antes de escolher (ex.: reaceite dos termos), no lugar do conteúdo. */
@@ -120,25 +119,29 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
 }) {
   const { user, isLoading } = useAuth();
   const catalog = useClubCatalog();
-  const mine = useMyClub(user?.id);
+  // Relê o time ao abrir: escolhido em outro aparelho, a oferta aqui gastaria a troca sem perguntar.
+  const [openedAt] = useState(Date.now);
+  const mine = useMyClub(user?.id, openedAt);
   const isMobile = useIsMobile();
   const [candidateSlug, setCandidateSlug] = useState(initialClub);
   const [picking, setPicking] = useState(startPicking);
   const [query, setQuery] = useState("");
-  // Time confirmado esperando a conta: visitante vê o login; logado sem time grava sozinho.
-  const [claiming, setClaiming] = useState(claim);
+  // Visitante confirmou aqui e vê o login; entrou neste modal sem time, grava sozinho.
+  const [claiming, setClaiming] = useState(false);
   // Mobile: recompensa primeiro, login depois do "Entrar".
   const [loginOpen, setLoginOpen] = useState(false);
   // Falha passageira ao gravar (rede, sessão, evento fechado): escolha guardada espera o próximo login.
   const [keepPending, setKeepPending] = useState(false);
   const [won, setWon] = useState(false);
+  // Servidor diz que o evento acabou (catálogo em cache ainda dizia ligado).
+  const [ended, setEnded] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const clubs = catalog.catalog?.clubs ?? [];
   const eventOff = catalog.catalog?.isActive === false;
   // Evento desligado pelo admin: link não faz nada.
-  useEffect(() => { if (eventOff) onClose(); }, [eventOff, onClose]);
+  useEffect(() => { if (eventOff && !ended) onClose(); }, [eventOff, ended, onClose]);
 
   // Só time ativo é oferecido; o atual aparece mesmo inativo (quem torce mantém as imagens).
   const found = findClub(clubs, candidateSlug);
@@ -150,6 +153,7 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
   const canPick = guest || mine.canChange;
   let view: View;
   if (catalog.error) view = "error";
+  else if (ended) view = "ended";
   else if (isLoading) view = "loading";
   else if (guest && claiming && candidate) view = "login";
   else if (!guest && gate) view = "gate";
@@ -185,17 +189,21 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
       setWon(true);
     } catch (err) {
       setClaiming(false);
+      const status = err instanceof ApiError ? err.status : 0;
       // 400 (time indisponível) e 409 (troca usada) são definitivos; o resto tenta no próximo login.
-      setKeepPending(!(err instanceof ApiError && (err.status === 400 || err.status === 409)));
+      setKeepPending(status !== 400 && status !== 409);
+      // Catálogo em cache atrás do admin: 403 = evento encerrado, 400 = time saiu da lista.
+      if (status === 400 || status === 403) catalog.refresh();
+      if (status === 403) setEnded(true);
       setError(err instanceof ApiError ? err.message : "Não foi possível salvar. Tente de novo.");
     } finally {
       setSaving(false);
     }
   }
 
-  /** Visitante, carregando, erro ou falha passageira: escolha guardada fica para o próximo login. */
+  /** Visitante, carregando, erro, falha passageira ou Trocar time: escolha guardada fica para o próximo login. */
   function settlePending() {
-    if (!guest && DECIDED.includes(view) && !keepPending) clearPendingClub();
+    if (!guest && !startPicking && DECIDED.includes(view) && !keepPending) clearPendingClub();
   }
 
   function close() {
@@ -230,7 +238,7 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
 
   // Catálogo carregando (ou evento desligado, fechando): nada na tela, sem piscar o modal.
   // O editor segue segurando os outros modais enquanto o evento está aberto.
-  if ((!catalog.catalog && !catalog.error) || eventOff) return null;
+  if ((!catalog.catalog && !catalog.error) || (eventOff && !ended)) return null;
 
   return (
     <>
@@ -281,6 +289,14 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
               </>)}
   
               {view === "gate" && <div className="grid gap-4">{gate}</div>}
+
+              {view === "ended" && <>
+                <div className="text-center">
+                  <DialogTitle className="text-[28px] sm:text-[32px]">Evento dos times encerrado</DialogTitle>
+                  <DialogDescription className="mt-2">Não dá mais para escolher ou trocar de time.</DialogDescription>
+                </div>
+                <Button className="w-full" onClick={close}>Fechar</Button>
+              </>}
   
               {view === "list" && <>
                 <div className="space-y-4">
@@ -306,6 +322,7 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
                     })}
                   </ul>
                 ) : <p role="status" className="grid min-h-32 place-items-center text-sm text-muted-foreground">Nenhum time encontrado.</p>}
+                {error && <ErrorLine>{error}</ErrorLine>}
                 {(candidate || current) && (
                   <Button variant="ghost" className="w-full" onClick={() => setPicking(false)}><PixelArrow className="rotate-180" />Voltar</Button>
                 )}
@@ -341,7 +358,7 @@ export default function ClubEventDialog({ initialClub, startPicking = false, cla
                   <Button className="w-full" size="lg" disabled={saving} onClick={() => void accept()}>
                     {saving ? <><BlockLoader />Salvando…</> : <span className="min-w-0 truncate">Trocar para {shown.name}</span>}
                   </Button>
-                  <Button className="w-full" variant="outline" disabled={saving} onClick={() => { clearPendingClub(); onClose(); }}><span className="min-w-0 truncate">Manter {current!.name}</span></Button>
+                  <Button className="w-full" variant="outline" disabled={saving} onClick={() => { if (!startPicking) clearPendingClub(); onClose(); }}><span className="min-w-0 truncate">Manter {current!.name}</span></Button>
                   <Button className="w-full" variant="ghost" disabled={saving} onClick={openList}>Escolher outro time</Button>
                 </div>
               </>}

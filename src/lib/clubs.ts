@@ -32,12 +32,15 @@ export function clubImages(club: Club) {
   return club.images.map((image, index) => ({ ...image, label: `${club.name}, imagem ${index + 1}` }));
 }
 
-/** Só times ativos. Sem acento: "sao" acha São Paulo. Prefixo de qualquer palavra antes de trecho no meio. */
+/** Sem acento e "th" = "t": "sao" acha São Paulo, "atletico" acha Athletico. */
+const fold = (text: string) => normalizeSearch(text).replace(/th/g, "t");
+
+/** Só times ativos, por nome ou apelido. Prefixo de qualquer palavra antes de trecho no meio. */
 export function searchClubs(clubs: readonly Club[], query: string): readonly Club[] {
   const active = clubs.filter((club) => club.isActive);
-  const q = normalizeSearch(query);
+  const q = fold(query);
   if (!q) return active;
-  const keys = new Map(active.map((club) => [club.slug, normalizeSearch(club.name)]));
+  const keys = new Map(active.map((club) => [club.slug, fold(`${club.name} ${club.nickname ?? ""}`)]));
   const prefix = active.filter((club) => ` ${keys.get(club.slug)}`.includes(` ${q}`));
   const middle = active.filter((club) => !prefix.includes(club) && keys.get(club.slug)!.includes(q));
   return [...prefix, ...middle];

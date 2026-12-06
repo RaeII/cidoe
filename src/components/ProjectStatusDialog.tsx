@@ -252,7 +252,8 @@ function StatusContent({ onSignup }: { onSignup: () => void }) {
         <div className="flex flex-col gap-1.5 sm:gap-2.5 md:gap-3">
           <p data-in className="mono-label text-[10px] sm:text-[11px] text-secondary-foreground">Enquanto isso, você pode:</p>
           <ul className="flex flex-col gap-1.5 sm:gap-2.5 md:gap-3">
-            {STEPS.map(([icon, label]) => (
+            {/* Com conta, o primeiro passo ("Criar sua conta") já foi. */}
+            {(isAuthenticated ? STEPS.slice(1) : STEPS).map(([icon, label]) => (
               <li key={label} data-in className="flex items-center gap-2 sm:gap-3 md:gap-3.5 text-xs sm:text-sm md:text-base leading-[1.3] sm:leading-[1.4] font-semibold">
                 <span aria-hidden="true" className="m-0.5 grid size-8 sm:size-9 md:size-11 shrink-0 place-items-center overflow-hidden pixel pixel-thin pixel-ink-verde bg-secondary">
                   {icon}

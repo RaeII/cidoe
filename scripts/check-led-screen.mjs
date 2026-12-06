@@ -10,7 +10,7 @@ import * as THREE from "three";
 import { build } from "esbuild";
 
 // DOM mínimo: canvas das texturas (imagem e faixa do nome; guarda o texto escrito) e <img> do
-// ImageLoader, que nunca carrega aqui.
+// ImageLoader, que nunca carrega aqui (`images`: URL → <img>, pra simular a falha).
 globalThis.document = {
   createElement: () => {
     const ctx = {
@@ -19,8 +19,12 @@ globalThis.document = {
     };
     return { width: 0, height: 0, getContext: () => ctx };
   },
-  createElementNS: () => ({ addEventListener() {}, removeEventListener() {}, set src(_) {} }),
+  createElementNS: () => {
+    const img = { listeners: {}, addEventListener(type, fn) { img.listeners[type] = fn; }, removeEventListener() {}, set src(url) { images.set(url, img); } };
+    return img;
+  },
 };
+const images = new Map();
 
 const bundle = await build({
   stdin: {
@@ -139,6 +143,20 @@ assert.equal(tapered.material.uniforms.uMapB.value, tapered.textures[2]);
 tickLedScreen(tapered, T * 6 + 0.2);
 assert.equal(tapered.material.uniforms.uMapB.value, tapered.textures[0], "ciclo não volta ao começo");
 
+// Imagem que não carrega (time ou imagem excluídos) sai do ciclo; nenhuma de pé, o telão some.
+const failing = createLedScreenMesh({ width: 2, depth: 2, height: 12, side: "front", shape: "default", imageUrls: ["x.webp", "y.webp"] });
+const warn = console.warn;
+console.warn = () => {};
+images.get("x.webp").listeners.error({});
+assert.equal(tickLedScreen(failing, T * 7 + 0.1), true, "falha não redesenhou");
+assert.equal(failing.material.uniforms.uMapB.value, failing.textures[1], "imagem que falhou segue no ciclo");
+assert.equal(tickLedScreen(failing, T * 8 + 0.1), false, "uma imagem de pé seguiu trocando");
+images.get("y.webp").listeners.error({});
+console.warn = warn;
+assert.equal(tickLedScreen(failing, T * 9), true);
+assert.equal(failing.group.children[0].visible, false, "telão sem imagem virou quadro escuro");
+assert.equal(tickLedScreen(failing, T * 10), false, "telão apagado pediu frame");
+
 // Foco sem composição e noite.
 setLedScreenOpacity(tapered, 0.15);
 assert.ok(tapered.material.transparent && !tapered.material.depthWrite);
@@ -156,7 +174,7 @@ let textureDisposed = false;
 tapered.textures[1].addEventListener("dispose", () => { textureDisposed = true; });
 disposeLedScreenMesh(tapered);
 assert.equal(textureDisposed, false, "descarte do telão levou a textura compartilhada");
-console.log("Telão: braços, yaw, textura única por imagem, ciclo global, foco, noite e descarte OK.");
+console.log("Telão: braços, yaw, textura única por imagem, ciclo global, imagem que falha sai (todas: some), foco, noite e descarte OK.");
 
 // Faixa do nome: gabinete mais alto no mesmo passo de LED, texto em caixa alta, 1 textura por texto.
 const lot = { width: 2, depth: 2, height: 8, side: "front", shape: "default", imageUrls: ["a.webp"] };

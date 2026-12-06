@@ -7,8 +7,9 @@ import { getClubCatalog, type ClubCatalog } from "@/api/club/club.routes";
 let loaded: ClubCatalog | null = null;
 let pending: Promise<ClubCatalog> | null = null;
 
-function loadClubCatalog() {
-  pending ??= getClubCatalog().then(
+function loadClubCatalog(fresh = false) {
+  if (fresh) pending = null;
+  pending ??= getClubCatalog(fresh).then(
     (catalog) => (loaded = { ...catalog, clubs: [...catalog.clubs].sort((a, b) => a.name.localeCompare(b.name, "pt-BR")) }),
     (error: unknown) => {
       pending = null;
@@ -38,6 +39,10 @@ export function useClubCatalog(enabled = true) {
     retry: () => {
       setState({ catalog: null, error: null });
       setAttempt((value) => value + 1);
+    },
+    /** Relê sem o cache HTTP (servidor recusou o time ou o evento); a tela segue com o atual até chegar. */
+    refresh: () => {
+      loadClubCatalog(true).then((catalog) => setState({ catalog, error: null }), () => {});
     },
   };
 }

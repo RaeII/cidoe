@@ -59,7 +59,7 @@ type AuthMenuProps = {
   /** Segura o onboarding do 1º login enquanto outro fluxo ocupa a tela. */
   onboardingBlocked: boolean;
   /** Evento dos times aberto (link `?time=`, Trocar time no telão ou resgate); `club` = slug do link. */
-  clubEvent: { club: string | null; pick?: boolean; claim?: boolean } | null;
+  clubEvent: { club: string | null; pick?: boolean } | null;
   onClubChosen: (remap: (keys: readonly string[]) => string[]) => void;
   onClubEventClose: () => void;
   /** Exemplo e destino da recompensa do time (modal do evento e aba Personalizações). */
@@ -181,13 +181,14 @@ export function AuthMenu({
   // login (ou sessão no boot); modal do evento já aberto nessa hora (login dentro dele, link) cuida
   // sozinho. Lido na renderização, não em efeito: até o resgate abrir (tela livre: login fechado,
   // nenhum fluxo do editor), segura os outros modais como se o evento já estivesse aberto, e o
-  // onboarding da conta nova não pisca antes.
+  // onboarding da conta nova não pisca antes. Trocar time (lista) não conta: a escolha segue esperando,
+  // e some se a lista gravou outro time (ou outra aba resgatou).
   const [pendingClaim, setPendingClaim] = useState<{ userId: number; club: string | null } | null>(null);
   if (!user) {
     if (pendingClaim) setPendingClaim(null);
   } else if (pendingClaim?.userId !== user.id) {
-    setPendingClaim({ userId: user.id, club: clubEvent ? null : readPendingClub() });
-  } else if (clubEvent && pendingClaim.club) {
+    setPendingClaim({ userId: user.id, club: clubEvent && !clubEvent.pick ? null : readPendingClub() });
+  } else if (pendingClaim.club && (clubEvent ? !clubEvent.pick : readPendingClub() === null)) {
     setPendingClaim({ userId: user.id, club: null });
   }
   const claimWaiting = (user && pendingClaim?.userId === user.id && pendingClaim.club) || null;
@@ -273,7 +274,6 @@ export function AuthMenu({
       <ClubEventDialog
         initialClub={clubEvent.club}
         startPicking={clubEvent.pick}
-        claim={clubEvent.claim}
         onChosen={onClubChosen}
         reward={clubReward}
         onClose={onClubEventClose}

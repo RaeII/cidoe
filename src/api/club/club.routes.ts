@@ -12,8 +12,9 @@ export type ClubCatalogEntry = { slug: string; name: string; nickname: string | 
 /** `isActive` = evento ligado. Só times com imagem. */
 export type ClubCatalog = { isActive: boolean; clubs: ClubCatalogEntry[] };
 
-export async function getClubCatalog() {
-  const { data } = await http.get<{ data: ClubCatalog }>("/club/catalog");
+/** Cache HTTP de até 3 min; `fresh` fura (URL nova) quando o servidor discorda do catálogo em mãos. */
+export async function getClubCatalog(fresh = false) {
+  const { data } = await http.get<{ data: ClubCatalog }>("/club/catalog", fresh ? { params: { at: Date.now() } } : undefined);
   return data.data;
 }
 

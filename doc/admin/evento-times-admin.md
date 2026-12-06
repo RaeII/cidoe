@@ -18,11 +18,13 @@ Menu **Evento dos times** → `/dale/times`. Página `src/pages/admin/Clubs.tsx`
 - Switch **Ligado/Desligado** → `PUT /admin/club-event`. Desligado: link `?time=` não abre (modal fecha sem aparecer e limpa a URL), ninguém escolhe/troca (`403` no back), **Trocar time** some do telão. Quem já tem time mantém as imagens.
 - Números: **Participantes** (com time), **Trocas usadas**, **Na lista** (ativo **e** com imagem = o que o público vê). Celular: uma linha por número.
 - **Copiar link da lista**: `<origem>/?time=` (sem time → lista). Origem = `window.location.origin` da aba: local copia link local, produção copia `https://cidoe.com.br`.
+- Resultado dos interruptores, exclusão e edição (sucesso e erro) em toast: lista rolada não esconde. Erro deixa o interruptor como estava.
+- Público vê a mudança em até 3 min (cache do catálogo); quem grava antes recebe a resposta do servidor ([[evento-times#Fluxo|tela de encerrado / catálogo relido]]).
 
 ## Card Times
 
 - Todos os times (inativos e sem imagem inclusive), ordem alfabética pt-BR. Busca instantânea por nome ou slug (sem acento).
-- Linha: miniatura da 1ª imagem, nome, `slug · N torcedores · N imagens`, badges **Ativo/Inativo** + **Sem imagem** (fora do público). Switch ativa/desativa na hora. Ícones: copiar link (`<origem>/?time=<slug>`, origem da aba), editar, excluir.
+- Linha: miniatura da 1ª imagem, nome, `slug · N torcedores · N imagens`, badges **Ativo/Inativo** + **Sem imagem** (fora do público). Switch ativa/desativa na hora. Ícones: copiar link (`<origem>/?time=<slug>`, origem da aba; só time ativo com imagem — link de outro cai na lista), editar, excluir.
 - **Excluir**: confirmação com nome e torcedores ("N torcedores ficam sem time"). Back limpa telões na transação; torcedor volta a escolher com troca zerada. Recarrega números.
 - Desativar × excluir: desativar só tira da lista/link (quem torce mantém, imagens seguem públicas no telão). Tirar imagem do ar = remover imagem ou excluir time.
 
@@ -41,7 +43,7 @@ Abaixo do card Evento, Radix `Tabs` com utilitário `tab` (`TAB` no arquivo). **
 ## Editor de time (dialog)
 
 - **Adicionar time**: nome + apelido (opcional, até 30; vazio = sem) + link (`?time=` + slug, sugerido do nome sem acento até editar; formato `^[a-z0-9]+(-[a-z0-9]+)*$`; **não muda depois**) + ativo. Salvar cria e o dialog vira edição (imagens só com time criado).
-- **Editar**: nome, apelido (apagar = remove; telões com apelido passam a mostrar o nome) e ativo (Salvar fecha). Link na descrição + **Copiar link**.
+- **Editar**: nome, apelido (apagar = remove; telões com apelido passam a mostrar o nome) e ativo (Salvar fecha). Link na descrição + **Copiar link** (só ativo com imagem).
 - **Imagens** (`N/12`): grade 3 colunas, 1ª com selo **Capa** (miniatura da lista do modal). Cada ação grava na hora:
   - **Adicionar imagem**: aceita várias, enviadas uma por vez na ordem; para no primeiro erro. Desabilita em 12.
   - **Trocar**: mesmo número → telões que usam a imagem mostram a nova (cena em ≤5 min, cache da API; painel/modais na hora pelo `?v=`).
@@ -60,4 +62,4 @@ Cópia: `copyText` (`src/lib/clipboard.ts`, também no `SharePanel`): Clipboard 
 
 ## Verificação
 
-`node scripts/check-admin-clubs-ui.mjs` (dev server + Chrome; API do painel simulada com as regras do back; `MOBILE=1`, `SHOTS=pasta`): números, menu, liga/desliga, busca, copiar link (área de transferência real), ativar/desativar, criar com slug sugerido e slug inválido, várias imagens (PNG 600×300 sai 256×256 + 96×96 WebP), trocar, remover com confirmação, arquivo falso barrado no navegador, apelido (aparado, editado, removido), renomear, excluir com aviso de torcedores, aba Torcedores (lista, selo Trocou, busca, cancelar, remover, números recarregados), sem rolagem lateral, console limpo. `node scripts/check-club-event.mjs` confere slug, key do telão e teto de imagens iguais ao back.
+`node scripts/check-admin-clubs-ui.mjs` (dev server + Chrome; API do painel simulada com as regras do back; `MOBILE=1`, `SHOTS=pasta`): números, menu, liga/desliga, erro do interruptor em toast, busca, copiar link (área de transferência real; some em time inativo), ativar/desativar, criar com slug sugerido e slug inválido, várias imagens (PNG 600×300 sai 256×256 + 96×96 WebP), trocar, remover com confirmação, arquivo falso barrado no navegador, apelido (aparado, editado, removido), renomear, excluir com aviso de torcedores, aba Torcedores (lista, selo Trocou, busca, cancelar, remover, números recarregados), sem rolagem lateral, console limpo. `node scripts/check-club-event.mjs` confere slug, key do telão e teto de imagens iguais ao back.

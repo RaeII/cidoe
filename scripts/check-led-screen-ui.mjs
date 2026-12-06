@@ -8,7 +8,7 @@
 //    "Erguer edifício" + texto de erguer, "Agora não") → Agora não tira `?time` da URL. Nenhum outro
 //    modal abre por cima (onboarding do 1º login espera).
 // 1b. Escolhe, fecha o modal (escolha fica) e entra depois pelo "Entrar" do topo: resgate abre sozinho
-//    → conquista → Erguer edifício abre a contribuição → simula → passo final "Montar telão" → editor
+//    e pede o Sim de novo (computador compartilhado) → conquista → Erguer edifício abre a contribuição → simula → passo final "Montar telão" → editor
 //    na aba Telão do edifício novo (escolhe uma imagem, grava na key dele) → Concluir volta ao card do
 //    edifício → fecha o card → onboarding só agora, sem piscar antes.
 // 2. Telão: seleciona um edifício (fibra do React: clique na cena não funciona headless), abre
@@ -289,7 +289,10 @@ await evaluate(`(() => {
 await clickText("Entrar", "document");
 await waitFor(`!!document.querySelector("#auth-email")`, "login do topo");
 await loginByCode();
-await waitFor(`${title} === "Você ganhou!"`, "resgate depois do login pelo topo");
+await waitFor(`${title} === "Grêmio é seu time?"`, "resgate depois do login pelo topo");
+assert.equal(api.club, null, "resgate gravou sem o Sim");
+await clickText("Sim, é meu time");
+await waitFor(`${title} === "Você ganhou!"`, "conquista do resgate");
 await assertAlone("resgate depois do login pelo topo");
 assert.equal(api.club, "gremio", "resgate não gravou");
 assert.equal(await evaluate(pendingClub), null, "escolha resgatada ficou guardada");
@@ -336,7 +339,7 @@ const seenDialogs = await evaluate("window.__dialogs");
 assert.ok(seenDialogs.indexOf("Você ganhou!") < seenDialogs.indexOf("Complete seu perfil"), `onboarding piscou antes do resgate: ${seenDialogs.join(" → ")}`);
 await clickText("Pular");
 await waitFor(`${openDialogs}.length === 0`, "onboarding fechado");
-console.log("Resgate: fecha como visitante (escolha fica), entra pelo topo, conquista sozinha, Erguer edifício → contribuição → Montar telão → Telão do edifício novo → card, onboarding depois sem piscar OK.");
+console.log("Resgate: fecha como visitante (escolha fica), entra pelo topo, resgate pede o Sim, Erguer edifício → contribuição → Montar telão → Telão do edifício novo → card, onboarding depois sem piscar OK.");
 
 // Seleciona pelo handler da cena e abre o editor (botão funciona mesmo escondido).
 await evaluate(`(() => {

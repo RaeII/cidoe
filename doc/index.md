@@ -125,7 +125,7 @@ scripts/
   ui-add.sh                    ← adiciona primitivo shadcn corrigindo o CLI (`bun run ui:add <nome>`)
   encode-webp.mjs              ← texturas PBR + HDRI → `.webp` (1K), `.low.webp` (512, mobile), `.pmrem.webp` (`npm run textures:webp`)
   encode-ktx2.mjs              ← converte texturas PBR pra KTX2 (`npm run textures:ktx2`); superado pelo WebP
-  check-club-event.mjs         ← evento dos times: contrato com o back (slug, key do telão, teto de imagens), key → URL, catálogo (busca, troca por posição), escolha guardada do visitante e todos os estados do modal (resgate, falhas); sem servidor/navegador
+  check-club-event.mjs         ← evento dos times: contrato com o back (slug, key do telão, teto de imagens), key → URL, catálogo (busca, troca por posição), escolha guardada do visitante e todos os estados do modal (resgate com Sim, falhas, encerrado 403, time que saiu 400, Trocar time), useMyClub relendo ao abrir; sem servidor/navegador
   check-admin-clubs-ui.mjs     ← painel /dale/times no app (Chrome + CDP, dev server): evento, times, apelido, imagens (recorte/miniatura), copiar link, excluir, aba Torcedores (busca, remover); API do painel simulada; MOBILE=1, SHOTS=pasta → [[evento-times-admin]]
   fixtures/telao.webp          ← escudo 256 px de teste: imagem do telão simulada (check-led-screen-ui, check-admin-clubs-ui) e padrão do `render-building --screen`
   check-pass.mjs               ← ordenação do passe sem servidor/navegador
@@ -160,7 +160,7 @@ scripts/
   check-horizon.mjs            ← horizonte, montanhas e culling no runtime sem servidor/navegador/GPU
   check-building-customizer.mjs ← customizador: render React, categorias, requisitos, bloqueios, selo EM USO, lados do letreiro, passo da roda/trackpad (gesto na inércia, ruído, 16/50 ms), aba Telão (faixa do nome inclusa) e ciclo do canvas com GPU simulada; sem servidor/navegador
   check-led-screen.mjs         ← telão: raycast na geometria real (15 formatos × 4 lados × 6 lotes, com e sem faixa do nome), ciclo, faixa e nome/apelido, foco, noite, descarte e manager; sem navegador/GPU → [[scene-builders#createLedScreenMesh.ts]]
-  check-led-screen-ui.mjs      ← evento + telão no app (Chrome + CDP, dev server + API): oferta do visitante, escolha guardada, login com a recompensa, resgate sozinho (no modal e pelo Entrar do topo), lista, conquista, nada por cima, aba do time, ordem, lado, faixa do nome (apelido; time sem apelido = nome), ciclo, Trocar time, evento desligado; conta, catálogo e imagens simulados; MOBILE=1, SHOTS=pasta
+  check-led-screen-ui.mjs      ← evento + telão no app (Chrome + CDP, dev server + API): oferta do visitante, escolha guardada, login com a recompensa, resgate (sozinho no modal; pelo Entrar do topo pede o Sim), lista, conquista, nada por cima, aba do time, ordem, lado, faixa do nome (apelido; time sem apelido = nome), ciclo, Trocar time, evento desligado; conta, catálogo e imagens simulados; MOBILE=1, SHOTS=pasta
   check-customization-access.mjs ← presente permanente, requisitos e sessão ausente; sem servidor/navegador
   check-helicopter.mjs         ← helicóptero do topo: triângulos, vidros por raycast, pás e folgas dos rotores; sem servidor/navegador
   check-local-email.mjs        ← card de envio local de e-mail: carregar, ativar/desativar, erro, retry e gravação pendente; sem servidor/navegador
@@ -231,7 +231,7 @@ src/
     Users.tsx                   ← /dale/usuarios: busca conta, menu ⋮ (admin/remover doações/excluir), paginação
   components/
     club/
-      ClubEventDialog.tsx       ← evento dos times (lazy): visitante escolhe → login com a recompensa (moldura do vídeo no desktop) → resgate sozinho; oferta, troca (atual → novo), lista, já é seu time e conquista com exemplo no telão + destino (Montar telão / Erguer edifício / Voltar ao telão) → [[evento-times]]
+      ClubEventDialog.tsx       ← evento dos times (lazy): visitante escolhe → login com a recompensa (moldura do vídeo no desktop) → resgate (sozinho no modal; login fora pede o Sim); encerrado (403), oferta, troca (atual → novo), lista, já é seu time e conquista com exemplo no telão + destino (Montar telão / Erguer edifício / Voltar ao telão) → [[evento-times]]
       MyClubImages.tsx          ← aba Personalizações do GameMenu: "Seu time: X" + imagens do telão + Montar telão / Erguer edifício (lazy, só com time) → [[evento-times]]
     pass/
       PassTrack.tsx             ← trilha/grade reutilizável, um cartão por recompensa
@@ -330,8 +330,8 @@ src/
       useDonations.ts
       useCustomizationCatalog.ts   ← catálogo 1×, conquistas atualizadas após pagamento
       useOwnedDonationIds.ts       ← edifícios locais da conta (posse e lista sem API de doações próprias)
-      useMyClub.ts                 ← time do evento da conta, 1 pedido compartilhado (modal + telão), só sob demanda
-      useClubCatalog.ts            ← catálogo do evento (times, imagens, liga/desliga), 1 pedido compartilhado, só sob demanda
+      useMyClub.ts                 ← time do evento da conta, 1 pedido compartilhado (modal + telão), só sob demanda; modal relê ao abrir (`since`)
+      useClubCatalog.ts            ← catálogo do evento (times, imagens, liga/desliga), 1 pedido compartilhado, só sob demanda; `refresh` fura o cache
     three/
       CitySceneCanvas.tsx
       CustomizationPreview.tsx     ← miniatura + preview 3D de formato/topo/LED (admin)
@@ -465,7 +465,7 @@ Ele guarda todos os estados:
 - `showControlPanel` — toggle do painel de configuração (escondido por padrão)
 - `infoBuildingId` — edifício clicado; abre [[html-components#BuildingInfoModal.tsx|BuildingInfoModal]]
 - `profileOngId` / `contributeOngId` — linha da ONG no card abre [[html-components#OngProfileDialog.tsx|OngProfileDialog]] (card fica por baixo); **Doar** fecha perfil e abre Contribuir com `initialOngId`
-- `clubEvent` — modal do [[evento-times|evento dos times]] aberto (`?time=` do link, **Trocar time** ou `claim` = resgate da escolha do visitante via `claimClub`); `closeClubEvent` tira `?time` da URL; `handleClubChosen` migra telões montados para o time novo. Enquanto aberto, saída e aviso de pré-lançamento esperam
+- `clubEvent` — modal do [[evento-times|evento dos times]] aberto (`?time=` do link, **Trocar time** = `pick`, ou resgate da escolha do visitante via `claimClub`, aberto como link); `closeClubEvent` tira `?time` da URL; `handleClubChosen` migra telões montados para o time novo. Enquanto aberto, saída e aviso de pré-lançamento esperam
 - `infoIsOwn` / `viewingOthers` — edifício em foco é do usuário? Alheio → só visualização: card sem Administrar e nome/imagem, sem **Simular contribuição**
 - `selectedBuildingId` — edifício em administração; beta: qualquer edifício, qualquer visitante (ver [[donation-api#Quem pode editar]])
 - `buildingCustomizations` — `Map<donationId, BuildingCustomization>` com cor, formato (default/twisted/octagonal/setback/tapered/chrysler/hearst/empire/taipei/one-trade/yachthouse/residential/apartment/gourmet/loft), acessório de topo (holofotes, heliponto, jardim suspenso ou helicóptero com casco único, vidros integrados e rotores proporcionais), letreiro, LED de arestas e holograma cyberpunk. **Persistido**: nasce do snapshot, cada mudança grava em `donation.customization` no banco — ver [[donation-api#Personalização persistida]]

@@ -151,9 +151,9 @@ export function CitySceneEditor() {
   const [authOpen, setAuthOpen] = useState(false);
   const [profileEditId, setProfileEditId] = useState<number | null>(null);
   // Evento dos times: link `?time=<slug>` abre o modal com a cidade pronta (AuthMenu monta no boot);
-  // Trocar time no telão reabre na lista; login com escolha guardada do visitante reabre para resgatar
-  // (`claim`). Slug validado no modal (lista de times fica no chunk dele).
-  const [clubEvent, setClubEvent] = useState<{ club: string | null; pick?: boolean; claim?: boolean } | null>(() => {
+  // Trocar time no telão reabre na lista; login com escolha guardada do visitante reabre com ela, como
+  // um link. Slug validado no modal (lista de times fica no chunk dele).
+  const [clubEvent, setClubEvent] = useState<{ club: string | null; pick?: boolean } | null>(() => {
     const params = new URLSearchParams(window.location.search);
     return params.has("time") ? { club: params.get("time") } : null;
   });
@@ -165,7 +165,7 @@ export function CitySceneEditor() {
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }, []);
   const openClubList = useCallback(() => setClubEvent({ club: null, pick: true }), []);
-  const claimClub = useCallback((club: string) => setClubEvent({ club, claim: true }), []);
+  const claimClub = useCallback((club: string) => setClubEvent({ club }), []);
   const [infoProfile, setInfoProfile] = useState<{ id: number; userId: number | undefined; profile: BuildingProfile | null } | null>(null);
   const [infoSplit, setInfoSplit] = useState<{ id: number; shares: [number, number][] } | null>(null);
   // Edifício a focar quando o rebuild da cena terminar (ex.: recém-erguido fora do filtro).
