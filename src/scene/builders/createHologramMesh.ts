@@ -73,6 +73,13 @@ const HOLOGRAM_CLEARANCE = 0.6;       // distância vertical entre topo e base d
 const HOLOGRAM_WIDTH_MULT = 1.6;       // largura do plano em relação ao footprint do prédio
 const HOLOGRAM_MIN_WIDTH = 2.2;
 const HOLOGRAM_DEFAULT_ASPECT = 1.0;   // usado enquanto a textura não chegou
+// Mesmos tetos da API (lado e largura × altura × quadros). Dado antigo do banco pode passar deles.
+const HOLOGRAM_MAX_SIDE = 4096;
+const HOLOGRAM_MAX_PIXELS = 16_777_216;
+
+function withinHologramCap(width: number, height: number) {
+  return width > 0 && height > 0 && width <= HOLOGRAM_MAX_SIDE && height <= HOLOGRAM_MAX_SIDE;
+}
 
 type HologramFrame = {
   bitmap: ImageBitmap;
@@ -268,6 +275,9 @@ async function loadGifFrames(
   try {
     const blob = await (await fetch(dataUrl)).blob();
     if (!isCurrent()) return null;
+    // Tela lógica do GIF (bytes 6–9): acima do teto nem decodifica o 1º quadro.
+    const head = new DataView(await blob.slice(0, 10).arrayBuffer());
+    if (head.byteLength < 10 || !withinHologramCap(head.getUint16(6, true), head.getUint16(8, true))) return null;
     decoder = new ImageDecoderCtor({ data: blob.stream(), type: "image/gif" });
   } catch {
     return null;
@@ -287,7 +297,9 @@ async function loadGifFrames(
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
 
-    for (let i = 0; i < frameCount; i++) {
+    // Ajustado no 1º quadro: só decodifica até largura × altura × quadros caber no teto.
+    let frameLimit = frameCount;
+    for (let i = 0; i < frameLimit; i++) {
       if (!isCurrent()) {
         for (const frame of frames) frame.bitmap.close();
         return null;
@@ -298,6 +310,8 @@ async function loadGifFrames(
         if (i === 0) {
           width = frame.displayWidth || frame.codedWidth;
           height = frame.displayHeight || frame.codedHeight;
+          if (!withinHologramCap(width, height)) return null;
+          frameLimit = Math.min(frameCount, Math.floor(HOLOGRAM_MAX_PIXELS / (width * height)));
           const scale = Math.min(1, 512 / Math.max(width, height));
           canvas.width = Math.max(1, Math.round(width * scale));
           canvas.height = Math.max(1, Math.round(height * scale));
@@ -398,6 +412,8 @@ export async function setHologramImage(
 
   const img = await loadStaticImage(dataUrl);
   if (entry.loadToken !== myToken) return;
+  // Acima do teto fica sem holograma: a imagem nem chega a ser decodificada.
+  if (!withinHologramCap(img.naturalWidth, img.naturalHeight)) return;
   const texture = new THREE.Texture(img);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.minFilter = THREE.LinearFilter;
@@ -406,10 +422,7 @@ export async function setHologramImage(
   texture.needsUpdate = true;
   entry.texture = texture;
   entry.material.uniforms.uMap.value = texture;
-  entry.imageAspect =
-    img.naturalWidth > 0 && img.naturalHeight > 0
-      ? img.naturalWidth / img.naturalHeight
-      : HOLOGRAM_DEFAULT_ASPECT;
+  entry.imageAspect = img.naturalWidth / img.naturalHeight;
   applyDimensions(entry, footprint);
 }
 

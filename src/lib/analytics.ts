@@ -26,7 +26,8 @@ export function getAnalyticsConsent(): AnalyticsConsent | null {
 }
 
 function applyAnalyticsConsent(consent: AnalyticsConsent | null) {
-  if (!import.meta.env.PROD) return;
+  // Painel admin (/dale) nunca carrega nem envia GA.
+  if (!import.meta.env.PROD || /^\/dale(?:\/|$)/.test(location.pathname)) return;
 
   window["ga-disable-G-GEHP0ENSCR"] = consent !== "granted";
   if (!initialized && consent !== "granted") return;

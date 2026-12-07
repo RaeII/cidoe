@@ -171,6 +171,12 @@ Holograma cyberpunk acima do prédio: 1 plano + `ShaderMaterial` (uTime, aberra�
 > [!note] Cap de resolução de GIF
 > Canvas e bitmaps dos quadros limitados a **512px** no maior lado. Cada VideoFrame é reduzido com o mesmo canvas 2D usado na exibição e fechado imediatamente; não se retêm os originais grandes. `tickHologram` avança pelo tempo real, salta ciclos completos e desenha só o quadro final quando muda. Distância/frustum controlam os ticks; o retorno à visão recupera a fase. `LinearFilter` usa `generateMipmaps = false` nas texturas de hologramas, estáticas ou GIF. Descarte, erro e carga obsoleta fecham os recursos.
 
+> [!warning] Teto de decodificação (mesmo da API)
+> Lado ≤ **4096** e largura × altura × quadros ≤ **16.777.216** (`HOLOGRAM_MAX_SIDE`, `HOLOGRAM_MAX_PIXELS`). Dado antigo do banco pode passar, então o cliente confere também.
+> - GIF: tela lógica do cabeçalho (bytes 6–9) acima do lado → nem decodifica. 1º quadro confere de novo e decodifica só `min(frameCount, floor(16.777.216 / (w × h)))` quadros.
+> - Estática (e GIF sem `ImageDecoder` ou recusado): `naturalWidth`/`naturalHeight` antes do `THREE.Texture`. Acima → sem textura, sem holograma, sem erro.
+> - Check: `node scripts/check-mobile-performance.mjs` (8 quadros de 500 num GIF 2048×1024; 5000×10 recusado nos dois caminhos).
+
 ### `createLedScreenMesh.ts`
 
 Telão de LED numa fachada (`screenSide`) com imagens do [[evento-times|evento dos times]] (`screenImages`, [[scene-textures#Imagens do telão]]). Group na **base** do edifício, igual LED de arestas. 2 draw calls por telão (+1 de noite).

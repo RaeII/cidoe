@@ -85,7 +85,7 @@ src/
 bun run ui:add badge          # um ou vários: bun run ui:add badge table
 ```
 
-Wrapper em `scripts/ui-add.sh`. Chama `bunx --bun shadcn@latest add` e conserta o que o CLI erra sozinho — ver abaixo. Rodar o CLI cru funciona, mas aí a limpeza é manual.
+Wrapper em `scripts/ui-add.sh`. Chama `bunx --bun shadcn@4.24.1 add` (versão fixa, mesma do `.mcp.json`; subir as duas juntas, de propósito) e conserta o que o CLI erra sozinho — ver abaixo. Rodar o CLI cru funciona, mas aí a limpeza é manual.
 
 > [!bug] Dois defeitos conhecidos do `shadcn add`
 > **1. Alias não resolvido** → componentes caem numa pasta literal `@/`. Causa: `tsconfig.json` da raiz sem `paths`. **Já corrigido** no repo (ver callout acima); só volta se alguém tirar o `paths` de lá.

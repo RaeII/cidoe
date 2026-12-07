@@ -10,7 +10,7 @@ const bundles = await Promise.all([true, false].map(async (production) => {
   return result.outputFiles[0].text;
 }));
 
-function loadAnalytics({ consent, legacyConsent, production = true, blocked = false } = {}) {
+function loadAnalytics({ consent, legacyConsent, production = true, blocked = false, pathname = "/" } = {}) {
   const values = new Map(consent ? [["cidoe:analytics-consent", consent]] : []);
   if (legacyConsent) values.set("cidoa:analytics-consent", legacyConsent);
   const scripts = [];
@@ -32,7 +32,7 @@ function loadAnalytics({ consent, legacyConsent, production = true, blocked = fa
   };
   const module = { exports: {} };
   new Function("module", "exports", "window", "document", "localStorage", "location", bundles[production ? 0 : 1])(
-    module, module.exports, browser, document, storage, { href: "https://cidoe.com.br/?ref=AMIGO&utm_source=instagram" },
+    module, module.exports, browser, document, storage, { href: "https://cidoe.com.br/?ref=AMIGO&utm_source=instagram", pathname },
   );
   return { ...module.exports, browser, scripts, values };
 }
@@ -100,6 +100,11 @@ dev.initializeAnalytics();
 dev.setAnalyticsConsent("granted");
 assert.equal(dev.browser.dataLayer, undefined, "Desenvolvimento não enfileira medição");
 assert.equal(dev.scripts.length, 0);
+const admin = loadAnalytics({ consent: "granted", pathname: "/dale/usuarios" });
+admin.initializeAnalytics();
+admin.setAnalyticsConsent("granted");
+assert.equal(admin.scripts.length, 0, "Painel /dale não carrega GA");
+assert.equal(admin.browser.dataLayer, undefined, "Painel /dale não enfileira medição");
 const blocked = loadAnalytics({ blocked: true });
 blocked.initializeAnalytics();
 assert.equal(blocked.scripts.length, 0, "Storage bloqueado não concede aceite");

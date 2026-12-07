@@ -11,7 +11,7 @@
 #     não tem flag: corrigimos depois. Quando o upstream arrumar, some daqui.
 set -e
 
-bunx --bun shadcn@latest add "$@"
+bunx --bun shadcn@4.24.1 add "$@"
 
 # "cn" → @/lib/utils, onde o cn deste projeto mora de verdade.
 grep -rl 'from "cn"' src/components src/lib 2>/dev/null | while read -r f; do

@@ -83,8 +83,8 @@ Enquanto a promoção está em voo, o gatilho vira `Loader2` e fica desabilitado
 > [!warning] Cena local não é autorização
 > Admin libera todas as opções **ativas** do catálogo. Personalização atual só altera estado React/Three.js no próprio navegador: DevTools pode modificar essa cena. Não concede permissão de API nem grava alterações compartilhadas. Persistência futura exige validar propriedade e conquistas/admin no backend.
 
-> [!danger] Não dá pra se rebaixar
-> Item de admin da própria linha fica desabilitado (`isSelf`) e o backend recusa com `400`. Tirar o próprio admin fecha a porta por dentro: sem outro admin logado, só `scripts/create-admin.ts` devolve o acesso.
+> [!danger] Nada contra a própria conta
+> **Remover admin** e **Excluir usuário** da própria linha ficam desabilitados (`isSelf`, uma condição). API recusa com `409` desativar, rebaixar ou excluir a própria conta ou o último admin ativo. Último admin não dá pra saber no front: `409` chega com a mensagem da API (feedback inline ou no diálogo de exclusão).
 
 ---
 
@@ -94,10 +94,7 @@ Enquanto a promoção está em voo, o gatilho vira `Loader2` e fica desabilitado
 
 Apaga a conta **e todos os dados dela**: doações (o prédio some da cena), personalizações, conquistas, indicações e identidades de login. Definitivo, sem soft delete — e o e-mail volta a ficar livre, que é o que permite repetir o teste de login com a mesma conta. O inventário de tabelas está em `cidoa-back/doc/modulos/usuarios/usuarios.md`.
 
-Erro (ex.: `403`) mantém o diálogo aberto com o motivo. Sucesso fecha, avisa inline e recarrega a página atual — se o excluído era o último item de uma página além da primeira, recua uma, senão a lista ficaria vazia.
-
-> [!danger] Excluir a si mesmo é permitido
-> Diferente do rebaixamento, a própria conta **pode** ser excluída — o diálogo avisa que o acesso ao painel cai na hora e que só `scripts/create-admin.ts` devolve. Se preferir bloquear, o lugar é o mesmo guarda do `is_admin: false` no `admin-users.controller.ts` do backend.
+Erro (ex.: `403`, `409` do último admin) mantém o diálogo aberto com a mensagem da API. Sucesso fecha, avisa inline e recarrega a página atual — se o excluído era o último item de uma página além da primeira, recua uma, senão a lista ficaria vazia.
 
 > [!info] Só admin exclui
 > Rota exige sessão admin + `adminGuard`, e a página inteira vive atrás do `RequireAdmin`. Conta não-admin nem abre sessão do painel.

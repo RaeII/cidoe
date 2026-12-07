@@ -30,7 +30,7 @@ Comparação em **15 de novembro de 2026**, após atualizar referências remotas
 | Bing Webmaster Tools | XML só na beta | Mesmo `public/BingSiteAuth.xml` |
 | IndexNow | Mesmo valor de chave; arquivo e envio diferentes | Mesmo `public/{chave}.txt` e script da beta, sem `keyLocation` |
 
-Tag Analytics carrega apenas em produção e após aceite explícito. `src/main.tsx` inicializa; `AppContent` monta `CookieNotice` depois da hidratação. Preferências em `/privacidade#cookies`; política descreve a análise opcional. Sem sinais Google nem personalização de anúncios; código `?ref=` removido da URL enviada. Checks de Analytics/aviso reutilizados da beta; check de consentimento cobre só cookies, sem importar mudanças no cadastro. [[html-components#CookieNotice.tsx]] e [[termos-e-privacidade#Consentimento de análise]].
+Tag Analytics carrega apenas em produção e após aceite explícito. `src/main.tsx` inicializa; `AppContent` monta `CookieNotice` depois da hidratação. Preferências em `/privacidade#cookies`; política descreve a análise opcional. Sem sinais Google nem personalização de anúncios; código `?ref=` removido da URL enviada. `/dale` sem GA. Checks de Analytics/aviso reutilizados da beta; check de consentimento cobre só cookies, sem importar mudanças no cadastro. [[html-components#CookieNotice.tsx]] e [[termos-e-privacidade#Consentimento de análise]].
 
 `LEGAL_EDITION="launch"`, versão contratual, reaceite, Pix e conteúdo operacional da `main` preservados. Texto de simulação da beta não deve substituir conteúdo do lançamento. Nenhum deploy, envio ao IndexNow, configuração em contas ou verificação HTTP nesta comparação.
 
@@ -63,7 +63,15 @@ Google recomenda conteúdo disponível em texto, links rastreáveis e renderiza�
 - `dist/index.html`, `dist/sobre/index.html`, `dist/termos/index.html`, `dist/privacidade/index.html`: páginas públicas.
 - `dist/admin.html`: casca da administração, sem schema público; `dist/404.html`: erro estático. Arquivos auxiliares acessados internamente pelo Nginx.
 - `docker/nginx.conf`: páginas públicas exatas; fallback SPA restrito a `/dale`; 308 das variantes `/sobre/` e `/sobre/index.html` para `/sobre`, equivalente nos documentos. Query preservada; canonical exclui parâmetros de indicação/campanha.
-- `.dockerignore`: inclui o script necessário no build da imagem. Sem backend novo.
+- `.dockerignore`: inclui o script necessário no build da imagem; `**/.DS_Store` fora (antes `public/**` levava). Sem backend novo.
+
+### Borda HTTP (nginx)
+
+- `server`: `nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Robots-Tag`, `Content-Security-Policy: frame-ancestors 'none'`, `X-Frame-Options: DENY`, `Strict-Transport-Security: max-age=31536000` (sem `includeSubDomains`). Valem para SPA, `/dale`, 404 e `public/`.
+- Regra nginx: location com `add_header` próprio **não herda nenhum** do `server`. `/assets/` repete só `nosniff` + `Referrer-Policy`.
+- `/api`: só `X-Robots-Tag: noindex, nofollow` daqui. Resto (nosniff, `no-referrer`, frame, HSTS, CSP) vem do helmet da API. Sem isso o `Referrer-Policy` do `server` ia junto do `no-referrer`.
+- `/api/system/metrics` → 404 no nginx (`~*`, barra final opcional: Express ignora caixa e barra). `/api/system/health` segue para a API.
+- Conferir: `docker run --rm --network none -v "$PWD/docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro" --entrypoint nginx <imagem nginx local> -t`.
 
 Novas páginas indexáveis exigem rota React, entrada `SEO_PAGES`, renderização, sitemap e localização Nginx. `check:seo` verifica correspondência entre páginas e sitemap. Não emitir `lastmod` com data de cada build: usar somente data real de alteração significativa. `priority` e `changefreq` omitidos. Fontes: [canonical](https://developers.google.com/search/docs/crawling-indexing/consolidate-duplicate-urls), [sitemaps](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap).
 

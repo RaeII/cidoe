@@ -48,7 +48,7 @@ Primeira viewport = loading da cena; sai com **tudo** carregado. Menu público, 
 
 - **Fontes** self-hosted — [[desingn-system-index#Tipografia]].
 - **GIS** sob demanda — [[area-admin]] (`AuthDialog`).
-- **nginx** (`docker/nginx.conf`) — `^~ /assets/`: `Cache-Control: public, max-age=31536000, immutable` (sem `always`: 404 de chunk não fica em cache). Arquivos de `public/` (webp/jpg/png/svg/woff2/ico): `expires 30d`. HTML: `no-cache`. gzip nível 6, ≥ 1 KB, + `text/plain`, `text/javascript`, `application/manifest+json`. `/api` e `/healthz` intactos.
+- **nginx** (`docker/nginx.conf`) — `^~ /assets/`: `Cache-Control: public, max-age=31536000, immutable` (sem `always`: 404 de chunk não fica em cache). Arquivos de `public/` (webp/jpg/png/svg/woff2/ico): `expires 30d`. HTML: `no-cache`. gzip nível 6, ≥ 1 KB, + `text/plain`, `text/javascript`, `application/manifest+json`. `/healthz` intacto. Cabeçalhos de segurança: [[seo#Borda HTTP (nginx)]].
 
 ## Componentes Principais
 
@@ -56,7 +56,7 @@ Primeira viewport = loading da cena; sai com **tudo** carregado. Menu público, 
 
 Mesmo aviso da `beta`, montado globalmente após hidratação. Sem modal nem bloqueio de navegação. **Recusar** salva `denied`; **Aceitar** salva `granted` em `cidoe:analytics-consent`. Escolha válida fecha aviso e persiste; storage bloqueado mantém escolha só na visita. `/privacidade#cookies` permite reabrir preferências e desativar análise. Aceite independente dos termos de cadastro.
 
-`src/lib/analytics.ts`: tag `G-GEHP0ENSCR` só em produção e após aceite; inicialização em `src/main.tsx`. Revogação na mesma aba ou via evento `storage` desativa coleta. Sem duplicar script; `?ref=` removido da URL enviada. Checks: `node scripts/check-consent.mjs` e `node scripts/check-analytics.mjs`, sem servidor/navegador/rede. [[seo#Paridade entre beta e main]].
+`src/lib/analytics.ts`: tag `G-GEHP0ENSCR` só em produção e após aceite; inicialização em `src/main.tsx`. Revogação na mesma aba ou via evento `storage` desativa coleta. Sem duplicar script; `?ref=` removido da URL enviada. `/dale` (painel) nunca carrega nem envia GA: `applyAnalyticsConsent` sai cedo pelo `pathname`. Checks: `node scripts/check-consent.mjs` e `node scripts/check-analytics.mjs`, sem servidor/navegador/rede. [[seo#Paridade entre beta e main]].
 
 ### Página Sobre (`About.tsx`)
 
@@ -345,7 +345,7 @@ Mosaico do painel: 1 foto ocupa tudo, 2 lado a lado, 3 = grande + duas. Sem raz�
 - Carrega perfil atual antes de liberar campos — save substitui tudo, começar vazio apagaria o existente. Falha → "Não foi possível carregar." + Tentar de novo
 - Só salva se mudou; trim, `""` → `null`
 - `onSkip` opcional mostra **Agora não**; `onEditStateChange({ dirty, busy, ready, error })` informa diálogo sobre alterações, processamento e resultado. Loading/salvamento têm feedback; Enter não envia durante carregamento/processamento
-- `BuildingProfileDialog` (mesmo arquivo): "Editar nome e imagem" aberto do [[#BuildingInfoModal.tsx]]; `donationId` null = fechado
+- `BuildingProfileDialog` (mesmo arquivo): "Editar nome e imagem" aberto do [[#BuildingInfoModal.tsx]]; `donationId` null = fechado. `CitySceneEditor` só passa id com `canEdit(profileEditId)` (dono ou admin): sessão que cai fecha o diálogo
 - `id` associa formulário ao botão externo; `showActions={false}` deixa rodapé com o chamador. Campos sempre abertos. `disabled` bloqueia campos/conclusão enquanto holograma está sendo lido. `BuildingProfileDialog` também separa conteúdo rolável e botão Salvar fixo no rodapé
 
 ---
@@ -477,7 +477,7 @@ Menu do usuário logado, estilo menu de pausa do GTA V. Abre pelo botão avatar 
 | `onOpenDonation` | `(id) => void` | Foca edifício + abre card |
 | `referralSummary` / `referralError` | | Vêm do `AuthMenu` |
 
-`myDonations` montado no `CitySceneEditor`: `allDonations` (dataset sem filtro, do `useDonations`) ∩ `ownedDonationIds`. Lista não depende do filtro/teto da cena. `handleOpenDonation` mantém `pendingFocusRef` até edifício existir no rebuild; chegada atrasada após pagamento não perde seleção. Sair da navegação/fechar card alheio/trocar conta cancela foco pendente. `AuthMenu.onBrowseMyBuildings` e a confirmação/toast de pagamento usam acesso direto; `onOpenDonation` mantém o card para seleção pela lista do menu.
+`myDonations` montado no `CitySceneEditor`: `allDonations` (dataset sem filtro, do `useDonations`) ∩ `ownedDonationIds`. Lista não depende do filtro/teto da cena. `handleOpenDonation` mantém `pendingFocusRef` até edifício existir no rebuild; chegada atrasada após pagamento não perde seleção. Sair da navegação/fechar card alheio/trocar conta cancela foco pendente. Trocar conta (`user?.id` muda: logout, login, outra aba) também zera `profileEditId` e `infoProfile` e descarta edição de aparência ainda no debounce (`discardUnsavedEdits`): timer cancelado, nada sai com o cookie novo; mapa local e cena voltam ao que veio do banco (`savedCustomizations`, ou padrão sem registro). `AuthMenu.onBrowseMyBuildings` e a confirmação/toast de pagamento usam acesso direto; `onOpenDonation` mantém o card para seleção pela lista do menu.
 
 ---
 

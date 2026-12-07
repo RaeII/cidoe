@@ -85,7 +85,7 @@ O projeto é dividido em 3 grandes partes:
 
 ```text
 scripts/
-  ui-add.sh                    ← adiciona primitivo shadcn corrigindo o CLI (`bun run ui:add <nome>`)
+  ui-add.sh                    ← adiciona primitivo shadcn corrigindo o CLI (`bun run ui:add <nome>`); versão fixa, igual `.mcp.json`
   encode-webp.mjs              ← texturas PBR + HDRI → `.webp` (1K), `.low.webp` (512, mobile), `.pmrem.webp` (`npm run textures:webp`)
   encode-ktx2.mjs              ← converte texturas PBR pra KTX2 (`npm run textures:ktx2`); superado pelo WebP
   check-branding.mjs           ← migração das preferências, edição launch e check-seo; executar após build
@@ -112,7 +112,7 @@ scripts/
   check-mobile-keyboard.mjs    ← viewport, teclado, foco, modal da contribuição na altura visível com palco rolável, sugestões de cidade, zoom e cleanup sem servidor/navegador
   check-contribution.mjs       ← máscara monetária + Pix do modal: `onPaid` uma vez, troca de conta antes do Pix, polling/retomada fora do modal, formatos `Draft`/`Done`, `initialOngId`, `ongProfile` (snapshot + perfil público, sem razão social/CNPJ/selo), copy; sem servidor/navegador
   check-ong-cards-ui.mjs       ← cards de ONG da home no Chrome headless, desktop 3 colunas e celular 1 coluna: medidas/cores do design CardOng, hover, foco, clique/toque/Enter → perfil da ONG sem filtro nem rolagem, Esc → foco volta ao card, busca do perfil só perto da tela, entrada animada, movimento reduzido; dev server + API, `GET /api/ong` e `/api/ong/:id` simulados (URL/CHROME/REDUCE/SHOTS) → [[html-components#OngCard.tsx]]
-  check-building-management.mjs ← administração, posse, descarte e foco após filtro/pagamento; recompensa do time (Telão do edifício, contribuição → Montar telão); sem servidor/navegador
+  check-building-management.mjs ← administração, posse, descarte e foco após filtro/pagamento; recompensa do time (Telão do edifício, contribuição → Montar telão); troca de conta descarta edição não salva; sem servidor/navegador
   check-donation-info.mjs      ← foto, totais, até 6 cards de ONG clicáveis (abrem perfil, sem filtro nem rolagem, ", ver perfil", logo lazy, sem logo sem quadrado), filtros e transição cena/seção; sem servidor/navegador
   check-scene-stats.mjs        ← feedback público, loading síncrono, diagnóstico admin e controles de distância frente/trás; sem navegador
   check-building-shapes.mjs    ← checa os 15 formatos + o preview do admin sem navegador (`node scripts/check-building-shapes.mjs`)
@@ -126,7 +126,7 @@ scripts/
   check-customization-access.mjs ← presente permanente, requisitos e sessão ausente; sem servidor/navegador
   check-helicopter.mjs         ← helicóptero do topo: triângulos, vidros por raycast, pás e folgas dos rotores; sem servidor/navegador
   check-local-email.mjs        ← card de envio local de e-mail: carregar, ativar/desativar, erro, retry e gravação pendente; sem servidor/navegador
-  check-mobile-performance.mjs ← buffers, GIFs, preparo de shaders e cache incremental; sem navegador/GPU
+  check-mobile-performance.mjs ← buffers, GIFs (teto de quadros/lado do holograma), preparo de shaders e cache incremental; sem navegador/GPU
   measure-building-geometry.mjs ← custo por formato: draws, materiais, triângulos e MB do cache por andar; sem servidor/navegador/GPU → [[relatorio-desempenho-edificios]]
   measure-city-load.mjs        ← abertura da cidade: FCP/LCP, dados, 1º desenho, cidade pronta, loading sai, bytes por tipo, tarefas longas (desktop frio/quente, mobile CPU 4× + 9 Mbps); pede `vite preview` + API ou `URL=` de produção
   measure-scene-performance.mjs ← cena real em órbita: fps, JS, draws e triângulos (tela × captura do cube), perfil de CPU; pede dev server + API + Chrome (`node scripts/measure-scene-performance.mjs 10000 all`) → [[relatorio-desempenho-edificios]]
@@ -176,7 +176,7 @@ src/
     ongApi.ts                       ← perfil público da ONG: `fetchOng(id)` (`GET /ong/:id`) e `fetchOngs()` (`GET /ong`), tipo `PublicOng` → [[html-components#OngProfileDialog.tsx]]
     regions.ts
   lib/seo.ts                    ← metadados, schema e perfis sociais do criador → [[seo]]
-  lib/analytics.ts              ← tag Google Analytics; coleta só após aceite explícito → [[seo]]
+  lib/analytics.ts              ← tag Google Analytics; coleta só após aceite explícito; nunca em /dale → [[seo]]
   seo/render.tsx                ← renderização estática exclusiva do build
   pages/About.tsx               ← funcionamento, autoria, redes sociais e contato
   pages/NotFound.tsx            ← erro 404
@@ -190,7 +190,7 @@ src/
     Ongs.tsx                    ← /dale/ongs: criar, editar nome/foto, ativar/desativar, excluir
     Clubs.tsx                   ← /dale/times: evento liga/desliga + números, times (criar, editar, apelido, ativar, excluir, copiar link), imagens; aba Torcedores (lista, remover time com confirmação) → [[evento-times-admin]]
     Pass.tsx                    ← página dedicada /dale/passe
-    Users.tsx                   ← /dale/usuarios: busca conta, menu ⋮ (admin/excluir), paginação
+    Users.tsx                   ← /dale/usuarios: busca conta, menu ⋮ (admin/excluir; própria linha sem os dois), paginação
   components/
     club/
       ClubEventDialog.tsx       ← evento dos times (lazy): visitante escolhe → login com a recompensa (moldura do vídeo no desktop) → termos se desatualizados → resgate (sozinho no modal; login fora pede o Sim); encerrado (403), oferta, troca (atual → novo), lista, já é seu time e conquista com exemplo no telão + destino (Montar telão / Erguer edifício / Voltar ao telão) → [[evento-times]]
@@ -225,7 +225,7 @@ src/
     TermsDialog.tsx               ← `TermsConsent` (caixa de aceite) + reaceite quando `LEGAL_VERSION` muda
     CookieNotice.tsx              ← aceite/recusa opcionais do Analytics; preferências em `/privacidade#cookies`
     IntroVideoDialog.tsx          ← vídeo de apresentação sob demanda (mudo, loop, sem controles); mobile "Acessar Cidoe", desktop + login à direita. Exporta `SplitDialogContent` (moldura reaproveitada no login do evento)
-    AuthProvider.tsx              ← sessão da cena (cookie token_access), só na rota /
+    AuthProvider.tsx              ← sessão da cena (cookie token_access), só na rota /; relê /user/me ao voltar à aba
     AdminAuthProvider.tsx         ← sessão do painel (cookie token_admin), só em /dale/*
     RequireAdmin.tsx              ← guarda de /dale: exige sessão do painel
     ProfilePanel.tsx              ← aba Perfil do GameMenu: nome, username, imagem, cidade e como conheceu
@@ -592,6 +592,7 @@ flowchart LR
 | Mexer no pipeline WebP (qualidade, variante 512 mobile, HDRI) | [[scene-textures#Pipeline WebP]] · `scripts/encode-webp.mjs` |
 | Mexer no pipeline KTX2 (codec, tamanho, qualidade) | [[scene-textures#Pipeline KTX2 (fallback, fora do caminho padrão)]] · `scripts/encode-ktx2.mjs` |
 | Velocidade da home (PageSpeed): página de loading, fontes, GSI sob demanda, cache nginx | [[html-components#Carregamento inicial (casca)]] · `index.html` · `docker/nginx.conf` |
+| Cabeçalhos de segurança nginx (frame, HSTS, `/api`, `/api/system/metrics`) | [[seo#Borda HTTP (nginx)]] · `docker/nginx.conf` |
 | Modo leve mobile (`IS_LOW_TIER`: texturas 512, céu 2K, DPR/FPS) | `src/scene/utils/deviceTier.ts` · [[scene-textures]] · [[scene-runtime]] |
 | Alterar o canvas ou a ligação com o hook         | [[three-components]]                              |
 | Alterar fórmulas de luz, clamp ou material       | [[scene-utils]]                                   |

@@ -196,6 +196,8 @@ const city = {
   setSelectedBuildingId: (id) => { city.selectedId = id; },
   setManageCategory: (category) => { city.manageCategory = category; },
   setContributeForScreen: (value) => { city.contributeForScreen = value; },
+  setProfileEditId: (id) => { city.profileEditId = id; },
+  setInfoProfile: (profile) => { city.infoProfile = profile; },
   setDonationsApplied: (value) => { city.donationsApplied = value; },
   setFilter: (value) => { city.filter = value; },
   setVisibleLimit: (value) => { city.limit = value; },
@@ -427,6 +429,30 @@ assert.equal(city.focusedId, null);
 assert.equal(city.pendingFocusRef.current, null);
 assert.equal(city.myBuildingsOpen, false, 'Trocar conta encerra visualização dedicada');
 assert.equal(city.contributeForScreen, false, 'Trocar conta esquece a contribuição pedida pelo Erguer edifício do time');
+assert.equal(city.profileEditId, null, 'Trocar conta fecha a edição de perfil do edifício');
+assert.equal(city.infoProfile, null, 'Trocar conta esquece o perfil carregado');
+
+// Edição ainda no debounce é da conta anterior: não salva com o cookie novo e volta ao que veio do banco.
+const discardDeclaration = editor.body.statements.find((node) => ts.isVariableStatement(node) && node.getText(editorAst).includes("discardUnsavedEdits = "));
+const savedLook = { color: "#111111" }, defaultLook = { color: "#ffffff" };
+const pushed = [];
+const discard = {
+  flushed: [], useEffectEvent: (handler) => handler, clearTimeout,
+  pendingSaves: { current: new Map() },
+  customizationsRef: { current: new Map([[42, { color: "#aa0000" }], [7, { color: "#00aa00" }], [5, savedLook]]) },
+  savedCustomizations: new Map([[42, savedLook], [5, savedLook]]),
+  canvasRef: { current: { updateDonationCustomization: (id, look) => pushed.push([id, look]) } },
+  getExistingCustomization: () => defaultLook,
+  setBuildingCustomizations: (map) => { discard.state = map; },
+};
+for (const id of [42, 7]) discard.pendingSaves.current.set(id, { timer: setTimeout(() => discard.flushed.push(id), 20) });
+vm.runInNewContext(`${ts.transpileModule(discardDeclaration.getText(editorAst), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText}\ndiscardUnsavedEdits();`, discard);
+await new Promise((resolve) => setTimeout(resolve, 40));
+assert.deepEqual(discard.flushed, [], 'Save pendente da conta anterior saiu com a sessão nova');
+assert.equal(discard.pendingSaves.current.size, 0);
+assert.equal(JSON.stringify([...discard.state]), JSON.stringify([[42, savedLook], [5, savedLook]]), 'Edição não salva continuou no mapa local');
+assert.equal(discard.customizationsRef.current, discard.state);
+assert.equal(JSON.stringify(pushed), JSON.stringify([[42, savedLook], [7, defaultLook]]), 'Cena não voltou ao que veio do banco');
 
 const shortcuts = editor.body.statements.find((node) => ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) => declaration.name.getText(editorAst) === "shortcuts"));
 const keyboard = {

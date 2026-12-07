@@ -69,9 +69,10 @@ flowchart TD
 
 Expõe via Context: `user`, `isAuthenticated`, `isLoading`, `isAdmin`, `loginWithCode()`, `loginWithGoogle()`, `completeRegistration()`, `updateProfile()`, `logout()`.
 
-- Mount/foco → `GET /user/me`; confirma sessão e permissões atuais. Falha limpa usuário local. `isLoading` cobre consulta inicial; respostas antigas não sobrescrevem login/logout mais recente.
+- Mount → `GET /user/me`; confirma sessão e permissões atuais. Falha limpa usuário local. `isLoading` cobre consulta inicial; respostas antigas não sobrescrevem login/logout mais recente.
+- Sincronia entre abas: um handler em `focus` (window) + `visibilitychange` (aba visível) relê `GET /user/me`. Sem polling; ignora enquanto a 1ª leitura ou outra reconferência roda. Falha de rede mantém sessão (401 já cai pelo interceptor). Mesmo usuário (JSON igual) mantém referência: efeitos não rodam à toa. Logout/troca de conta em outra aba vira `user` novo/`null` ao voltar.
 - `loginWithCode({ challengeId, code })` → passwordless, `POST /auth/login/verify-code`; autentica conta existente ou devolve prova efêmera para conta nova.
-- `loginWithGoogle(credential)` → `POST /auth/google` com o ID token do GIS; entra ou vincula e abre a sessão. No 1º acesso devolve `registration_required` (e-mail + nome/username sugeridos) sem criar conta.
+- `loginWithGoogle(credential)` → `POST /auth/google` com o ID token do GIS; entra ou vincula e abre a sessão. No 1º acesso devolve `registration_required` (e-mail + nome/username sugeridos) sem criar conta. E-mail já com conta e Google sem autoridade sobre ele (nem Gmail nem Workspace) → `409` "Já existe conta com este e-mail. Entre com o código enviado por e-mail."; `AuthDialog` mostra a mensagem da API.
 - `completeRegistration({ registrationToken, name, username })` → `POST /auth/register/complete`; cria conta só após e-mail confirmado.
 - `updateProfile({ name, username, profile_image? })` → `PUT /user/me`; atualiza backend + `user` em memória.
 - Conta existente por código, Google e cadastro concluído passam pelo mesmo `establishSession(user)`: seta `user`, encerra `isLoading`.
@@ -177,7 +178,7 @@ Usuário comum entra/cadastra **na própria cena 3D** (`/`), sem sair para outra
   - **Mesma sessão do modal**: `registrationToken` fica somente em estado React. Fechar modal, sair da página ou recarregar apaga a prova e exige novo código. Prova também expira no backend em 4 minutos.
   - **Reenvio**: botão com contagem regressiva do `resendAvailableAt` (cooldown do backend).
   - **Código em dev**: quando o backend devolve `debugCode` (só fora de produção, `AUTH_DEBUG_CODE=1`), o modal mostra e **já preenche** o campo. Em produção `debugCode` nunca vem — o código chega por e-mail.
-  - Erros do backend (409 nome de usuário/e-mail em uso após confirmação, 429 rate limit, código/prova inválido ou expirado) viram `ApiError` → mensagem no formulário. E-mail sem cadastro não gera erro no envio.
+  - Erros do backend (409 nome de usuário/e-mail em uso após confirmação, 409 do Google em e-mail com conta sem autoridade do Google, 429 rate limit, código/prova inválido ou expirado) viram `ApiError` → mensagem da API no formulário. E-mail sem cadastro não gera erro no envio.
 
 ```mermaid
 flowchart TD

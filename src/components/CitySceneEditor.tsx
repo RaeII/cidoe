@@ -188,6 +188,8 @@ export function CitySceneEditor() {
     setSelectedBuildingId(null);
     setMyBuildingsOpen(false);
     setContributeForScreen(false);
+    setProfileEditId(null);
+    setInfoProfile(null);
   }, [user?.id]);
 
   // Personalização salva no banco vira o estado inicial do painel. Só muda
@@ -534,6 +536,27 @@ export function CitySceneEditor() {
       }
     };
   }, [flushSave]);
+
+  // Troca de conta (logout, outra aba): edição ainda no debounce é da sessão anterior. Não salva
+  // com o cookie novo; o edifício volta ao que veio do banco.
+  const discardUnsavedEdits = useEffectEvent(() => {
+    const pending = pendingSaves.current;
+    if (pending.size === 0) return;
+    const next = new Map(customizationsRef.current);
+    for (const [donationId, { timer }] of pending) {
+      clearTimeout(timer);
+      const saved = savedCustomizations.get(donationId);
+      if (saved) next.set(donationId, saved);
+      else next.delete(donationId);
+      canvasRef.current?.updateDonationCustomization(donationId, saved ?? getExistingCustomization(null));
+    }
+    pending.clear();
+    customizationsRef.current = next;
+    setBuildingCustomizations(next);
+  });
+  useEffect(() => {
+    discardUnsavedEdits();
+  }, [user?.id]);
 
   const updateCustomization = useCallback(
     (donationId: number, patch: Partial<BuildingCustomization>) => {
@@ -926,7 +949,7 @@ export function CitySceneEditor() {
         </div>
       )}
       <BuildingProfileDialog
-        donationId={profileEditId}
+        donationId={profileEditId !== null && canEdit(profileEditId) ? profileEditId : null}
         onClose={() => setProfileEditId(null)}
         onSaved={(id, profile) => setInfoProfile({ id, profile })}
       />

@@ -12,3 +12,6 @@
 !docker/nginx.conf
 !scripts/
 !scripts/prerender.mjs
+
+# Lixo local do macOS (public/** levava para o build).
+**/.DS_Store

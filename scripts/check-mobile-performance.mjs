@@ -219,11 +219,16 @@ globalThis.document = { createElement() {
   canvas.getContext = () => ({ clearRect() {}, drawImage(source) { draws++; canvas.frameIndex = source.frameIndex; } });
   return canvas;
 } };
+// Cabeçalho GIF de 10 bytes: tela lógica 2048×1024 e 5000×10 (acima do teto de lado).
+const GIF_2048x1024 = "data:image/gif;base64,R0lGODlhAAgABA==";
+const GIF_5000x10 = "data:image/gif;base64,R0lGODlhiBMKAA==";
+let decodedFrames = 0;
 globalThis.ImageDecoder = class {
   completed = Promise.resolve();
-  tracks = { selectedTrack: { frameCount: 4 } };
+  tracks = { selectedTrack: { frameCount: globalThis.gifFrameCount ?? 4 } };
   async decode({ frameIndex }) {
     if (frameIndex === globalThis.failGifAt) throw new Error("falha simulada");
+    decodedFrames++;
     return { image: { frameIndex, displayWidth: 2048, displayHeight: 1024, duration: 100_000, close() { closedFrames++; } } };
   }
   close() { closedDecoders++; }
@@ -235,7 +240,7 @@ globalThis.createImageBitmap = async (canvas) => {
 };
 const footprint = { width: 2, height: 10, depth: 2 };
 const hologram = api.createHologramMesh(footprint, { color: "white", opacity: 1 });
-await api.setHologramImage(hologram, "data:image/gif;base64,R0lGODlh", footprint);
+await api.setHologramImage(hologram, GIF_2048x1024, footprint);
 assert.equal(closedFrames, 4); assert.equal(closedDecoders, 1);
 assert(bitmaps.every((bitmap) => bitmap.width === 512 && bitmap.height === 256));
 assert.equal(hologram.texture.generateMipmaps, false);
@@ -256,7 +261,7 @@ globalThis.Image = class {
 };
 const failed = api.createHologramMesh(footprint, { color: "white", opacity: 1 });
 globalThis.failGifAt = 2;
-await api.setHologramImage(failed, "data:image/gif;base64,R0lGODlh", footprint);
+await api.setHologramImage(failed, GIF_2048x1024, footprint);
 assert.equal(failed.animation, null);
 assert.equal(failed.texture.generateMipmaps, false);
 assert.equal(closedBitmaps, 6, "falha deixou bitmaps decodificados vivos");
@@ -271,11 +276,34 @@ globalThis.createImageBitmap = async (canvas) => {
   canceled.loadToken++;
   return bitmap;
 };
-await api.setHologramImage(canceled, "data:image/gif;base64,R0lGODlh", footprint);
+await api.setHologramImage(canceled, GIF_2048x1024, footprint);
 assert.equal(canceled.texture, null);
 assert.equal(closedBitmaps, 7, "carga obsoleta não liberou bitmap");
 assert.equal(closedDecoders, 3);
 api.disposeHologramMesh(canceled);
+globalThis.createImageBitmap = createBitmap;
+
+// Tetos da API: largura × altura × quadros ≤ 16.777.216 e lado ≤ 4096 (dado antigo pode passar).
+globalThis.gifFrameCount = 500;
+decodedFrames = 0;
+const capped = api.createHologramMesh(footprint, { color: "white", opacity: 1 });
+await api.setHologramImage(capped, GIF_2048x1024, footprint);
+assert.equal(decodedFrames, 8, "GIF decodificou além de 16.777.216 / (2048 × 1024) quadros");
+assert.equal(capped.animation.frames.length, 8);
+api.disposeHologramMesh(capped);
+decodedFrames = 0;
+globalThis.Image = class {
+  naturalWidth = 5000; naturalHeight = 10;
+  set src(_value) { queueMicrotask(() => this.onload()); }
+};
+const tooWide = api.createHologramMesh(footprint, { color: "white", opacity: 1 });
+await api.setHologramImage(tooWide, GIF_5000x10, footprint);
+assert.equal(decodedFrames, 0, "GIF acima do teto de lado foi decodificado");
+assert.equal(tooWide.texture, null, "GIF acima do teto virou textura");
+await api.setHologramImage(tooWide, "data:image/png;base64,iVBORw0KGgo=", footprint);
+assert.equal(tooWide.texture, null, "imagem estática acima do teto virou textura");
+api.disposeHologramMesh(tooWide);
+delete globalThis.gifFrameCount;
 console.log("ok GIF — resolução preservada, memória limitada por quadro, tempo real e descarte");
 
 const textureApi = await bundleModules(["src/scene/textures/facadeTextureLoader.ts"], {

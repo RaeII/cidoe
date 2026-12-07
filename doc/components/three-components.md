@@ -72,6 +72,8 @@ canvasRef.current?.updateDonationCustomization(id, customization)
 
 Isso permite que `CitySceneEditor` dispare ações na cena sem criar ciclos de estado React. `setDonations(entries)` aplica o snapshot filtrado do backend ([[donation-api]]) — replace-all preservando os IDs do backend (ver [[scene-managers#setDonations]]).
 
+`updateDonationCustomization` com `hologramImage` de qualquer edifício decodifica a imagem no navegador do visitante. Teto igual ao da API (lado ≤ 4096; largura × altura × quadros ≤ 16.777.216): acima, sem holograma e sem erro. Ver [[scene-builders#createHologramMesh.ts]].
+
 > [!note] Doações iniciais vêm do backend
 > As props `initialDonations` e `initialBuildingCustomizations` foram **removidas** (junto do `useEffect` de mount que as aplicava). Agora `CitySceneEditor` carrega o snapshot via `useDonations` e empurra por `setDonations` quando `loadState.status === "ready"`. Ver [[donation-api]].
 

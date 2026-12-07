@@ -40,22 +40,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     let active = true;
-    const refresh = async () => {
+    // Reconferência espera a 1ª leitura: falha dela não pode zerar uma sessão que a 1ª confirmou.
+    let checking = true;
+    const refresh = async (keepOnError = false) => {
       const version = ++sessionVersion.current;
       try {
         const { data } = await getOwnSession();
         if (!active || version !== sessionVersion.current) return;
-        setUser(data);
+        // Mesmo usuário = mesma referência: reconferir não dispara efeitos à toa.
+        setUser((previous) => (JSON.stringify(previous) === JSON.stringify(data) ? previous : data));
       } catch {
-        if (!active || version !== sessionVersion.current) return;
+        if (!active || version !== sessionVersion.current || keepOnError) return;
         setUser(null);
       } finally {
         if (active && version === sessionVersion.current) setIsLoading(false);
       }
     };
-    void refresh();
+    void refresh().finally(() => {
+      checking = false;
+    });
+    // Login/logout/troca de conta em outra aba: reconfere ao voltar para esta. Falha de rede mantém a
+    // sessão (401 já derruba pelo interceptor). Um handler para foco e visibilidade; sem polling.
+    const recheck = () => {
+      if (checking || document.visibilityState !== "visible") return;
+      checking = true;
+      void refresh(true).finally(() => {
+        checking = false;
+      });
+    };
+    window.addEventListener("focus", recheck);
+    document.addEventListener("visibilitychange", recheck);
     return () => {
       active = false;
+      window.removeEventListener("focus", recheck);
+      document.removeEventListener("visibilitychange", recheck);
     };
   }, []);
 

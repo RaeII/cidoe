@@ -123,8 +123,8 @@ function UserRow({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          {/* Tirar o próprio admin ou excluir a própria conta fecha a porta por dentro — o backend recusa (409). */}
           <DropdownMenuItem
-            // Tirar o próprio admin fecha a porta por dentro — o backend recusa.
             disabled={isSelf}
             onSelect={() => void handleToggle(!user.is_admin)}
           >
@@ -132,7 +132,7 @@ function UserRow({
             {user.is_admin ? "Remover admin" : "Tornar admin"}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onSelect={onAskDelete}>
+          <DropdownMenuItem variant="destructive" disabled={isSelf} onSelect={onAskDelete}>
             <Trash2 />
             Excluir usuário
           </DropdownMenuItem>
@@ -244,8 +244,6 @@ function Users() {
       setDeleting(false);
     }
   }
-
-  const deletingSelf = toDelete != null && toDelete.id === me?.id;
 
   return (
     <SidebarProvider className="h-svh">
@@ -400,15 +398,6 @@ function Users() {
             </DialogDescription>
           </DialogHeader>
 
-          {deletingSelf && (
-            <p className="flex gap-2 text-sm text-destructive">
-              <ErrorMark />
-              <span>
-                Esta é a sua conta. Você perde o acesso ao painel na hora — só
-                <code className="mx-1">scripts/create-admin.ts</code> devolve.
-              </span>
-            </p>
-          )}
           {deleteError && (
             <p className="flex gap-2 text-sm text-destructive">
               <ErrorMark />
